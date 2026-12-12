@@ -1,0 +1,1 @@
+"""Global prior-art and independent audit module."""
