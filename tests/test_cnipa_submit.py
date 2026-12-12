@@ -68,9 +68,9 @@ def page():
         browser.close()
 
 
-def make_workflow(page, config, tmp_path):
+def make_workflow(page, config, tmp_path, selectors_path=SELECTORS):
     return CNIPASubmitWorkflow(
-        page, config, SELECTORS, tmp_path / "state.json", tmp_path / "screenshots", dry_run=True,
+        page, config, selectors_path, tmp_path / "state.json", tmp_path / "screenshots", dry_run=True,
         hitl_handler=lambda *_: None,
     )
 
@@ -88,6 +88,9 @@ def test_ckeditor_mode_fills_tabs_sets_abstract_figure_and_saves_without_refresh
     assert page.locator("input[name='applicant_name']").nth(1).input_value() == "第二申请人"
     assert page.locator("input[name='inventor_name']").nth(1).input_value() == "第二发明人"
     assert page.locator("#abstract-figure-number").input_value() == "1"
+    assert page.locator("input[name='contact_name']").input_value() == "联系人甲"
+    assert page.locator("input[name='contact_phone']").input_value() == "13800000000"
+    assert page.locator("input[name='contact_email']").input_value() == "test@example.invalid"
     assert page.locator(".tab-panel[data-tab='claims'] .ck-content").inner_html() == config["ckeditor_content"]["claims"]
     assert page.locator(".tab-panel[data-tab='description'] .ck-content").inner_html() == config["ckeditor_content"]["description"]
     assert page.locator(".tab-panel[data-tab='drawings'] .ck-content").inner_html() == config["ckeditor_content"]["drawings"]
@@ -301,3 +304,48 @@ def test_cli_selectors_argument_accepts_local_json_path():
 
     parsed = build_parser().parse_args(["--config", "filing.json", "--selectors", "D:/cnipa/cnipa_selectors.json"])
     assert parsed.selectors == "D:/cnipa/cnipa_selectors.json"
+
+
+@pytest.mark.parametrize("confirm_text", [None, "确定"])
+def test_optional_ipc_and_immediate_save_prompt_close_without_success_marker(
+    page, tmp_path, confirm_text
+):
+    config, config_path = make_case(tmp_path, fee_reduction=False)
+    config.pop("ipc_codes")
+    config_path.write_text(json.dumps(config, ensure_ascii=False), encoding="utf-8")
+    loaded = load_submission_config(config_path)
+
+    selectors = json.loads(SELECTORS.read_text(encoding="utf-8"))
+    selectors["application"]["fields"].pop("ipc_codes", None)
+    selectors["application"].pop("draft_saved", None)
+    selectors["application"].pop("add_contact", None)
+    selectors["application"]["save_dialog_title"] = "提示"
+    selectors["application"]["save_dialog_confirm_text"] = confirm_text
+    # Only one HITL selector is present: the rest must be treated as optional.
+    selectors["hitl"] = {"login_required": "#login-required"}
+    selectors["contact_fields"] = {
+        "name": "input[placeholder='请输入联系人姓名']",
+        "phone": "input[placeholder='请输入联系人电话']",
+        "email": "input[placeholder='请输入联系人邮箱']",
+    }
+    selectors_path = tmp_path / "selectors-without-optional-controls.json"
+    selectors_path.write_text(json.dumps(selectors, ensure_ascii=False), encoding="utf-8")
+
+    # Model the observed production form: no IPC field, no secondary confirm action,
+    # and no post-save success marker.
+    page.locator("#ipc-codes").evaluate("(element) => element.remove()")
+    page.locator("#save-confirm").evaluate("(element) => element.remove()")
+    page.locator("#save-success").evaluate("(element) => element.remove()")
+    page.evaluate("window.closeOnNoRefreshClick = true")
+
+    workflow = make_workflow(page, loaded, tmp_path, selectors_path=selectors_path)
+    result = workflow.run()
+
+    assert result["status"] == "draft_saved_dry_run"
+    assert page.locator("#ipc-codes").count() == 0
+    assert page.locator(".new-gs-message-box").is_hidden()
+    assert page.locator("input[placeholder='请输入联系人姓名']").input_value() == "联系人甲"
+    assert page.locator("input[placeholder='请输入联系人电话']").input_value() == "13800000000"
+    assert page.locator("input[placeholder='请输入联系人邮箱']").input_value() == "test@example.invalid"
+    state = json.loads((tmp_path / "state.json").read_text(encoding="utf-8"))
+    assert state["current_step"] == "draft_saved"

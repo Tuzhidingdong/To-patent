@@ -214,6 +214,18 @@ class CNIPASubmitWorkflow:
         locator.wait_for(state="visible", timeout=self.timeout_ms)
         locator.fill(str(value))
 
+    def _group_field_locator(self, selector: str, card_name: str | None = None) -> Any:
+        """Prefer a field inside its configured collapse card when the selector is local."""
+        if card_name:
+            card_selector = self._optional_selector(f"application.groups.{card_name}")
+            if card_selector:
+                card = self.page.locator(card_selector).first
+                if card.count():
+                    scoped = card.locator(selector)
+                    if scoped.count():
+                        return scoped
+        return self.page.locator(selector)
+
     def _ensure_card_open(self, group_name: str) -> None:
         selector = self._optional_selector(f"application.groups.{group_name}")
         if not selector:
@@ -402,16 +414,51 @@ class CNIPASubmitWorkflow:
         control.first.wait_for(state="visible", timeout=self.timeout_ms)
         control.first.fill(str(value))
 
-    def _wait_for_visible_dialog(self, selector: str) -> Any:
+    def _wait_for_visible_dialog(self, selector: str, *, title: str | None = None) -> Any:
+        """Wait for a visible dialog, optionally disambiguating overlapping site dialogs by title."""
         dialogs = self.page.locator(selector)
         attempts = max(1, self.timeout_ms // 100)
+        title_selector = self._profile_value(
+            "application.save_dialog_title_selector",
+            default=".el-dialog__title, .gs-dialog-title, .dialog-title, "
+            ".el-message-box__title, h1, h2, h3, h4",
+        )
+        expected_title = self._normalize_label(title) if title else None
+
         for _ in range(attempts):
             for index in range(dialogs.count()):
                 candidate = dialogs.nth(index)
-                if candidate.is_visible():
-                    return candidate
+                if not candidate.is_visible():
+                    continue
+                if expected_title:
+                    title_nodes = candidate.locator(str(title_selector))
+                    observed_titles = [
+                        title_nodes.nth(i).inner_text().strip()
+                        for i in range(title_nodes.count())
+                        if title_nodes.nth(i).inner_text().strip()
+                    ]
+                    if not observed_titles:
+                        header = candidate.locator(".el-dialog__header, .gs-dialog-header")
+                        if header.count():
+                            header_text = header.first.inner_text().strip()
+                            if header_text:
+                                observed_titles.append(header_text.splitlines()[0])
+                    if not observed_titles:
+                        body_lines = [
+                            line.strip() for line in candidate.inner_text().splitlines()
+                            if line.strip()
+                        ]
+                        if body_lines:
+                            observed_titles.append(body_lines[0])
+                    if not any(
+                        self._normalize_label(value) == expected_title
+                        for value in observed_titles
+                    ):
+                        continue
+                return candidate
             self.page.wait_for_timeout(100)
-        raise TimeoutError(f"No visible dialog matched selector: {selector}")
+        suffix = f" with title {title!r}" if title else ""
+        raise TimeoutError(f"No visible dialog matched selector: {selector}{suffix}")
 
     def _open_modal_record(
         self, card_name: str, modal_name: str, spec: dict[str, Any]
@@ -525,12 +572,17 @@ class CNIPASubmitWorkflow:
                         f"Missing selector for {group_name}.{field_name}; "
                         "refusing to silently omit applicant/inventor data."
                     )
-                locator = self.page.locator(selector)
+                locator = self._group_field_locator(selector, card_name)
                 while locator.count() <= index:
                     if fallback_add_container and fallback_add_text:
                         self._click_add_record(add_button_key, fallback_add_container, fallback_add_text)
-                    else:
+                    elif self._optional_selector(add_button_key):
                         self._click(add_button_key)
+                    else:
+                        raise RuntimeError(
+                            f"{group_name}.{field_name} is not pre-rendered and no add-record "
+                            f"selector is configured ({add_button_key})."
+                        )
                 item = locator.nth(index)
                 item.wait_for(state="visible", timeout=self.timeout_ms)
                 item.fill(str(value))
@@ -561,10 +613,12 @@ class CNIPASubmitWorkflow:
             return
         self._ensure_card_open("fmmc")
         self._fill("application.fields.invention_title", self.config["invention_title"])
-        ipc_codes = self.config["ipc_codes"]
-        if isinstance(ipc_codes, list):
-            ipc_codes = "; ".join(str(code) for code in ipc_codes)
-        self._fill("application.fields.ipc_codes", ipc_codes)
+        ipc_codes = self.config.get("ipc_codes")
+        ipc_selector = self._optional_selector("application.fields.ipc_codes")
+        if ipc_codes and ipc_selector:
+            if isinstance(ipc_codes, list):
+                ipc_codes = "; ".join(str(code) for code in ipc_codes)
+            self._fill("application.fields.ipc_codes", ipc_codes)
 
         # Mandatory ordering: finish all applicant rows before fee-reduction checkbox selection.
         if not self.state.has_step("applicants_filled"):
@@ -707,23 +761,34 @@ class CNIPASubmitWorkflow:
         if self.state.has_step("draft_saved"):
             return
         self._click_text("application.save_container", "保 存")
+        application_selectors = self.selectors.get("application", {})
         save_dialog_selector = self._optional_selector("application.save_dialog") or (
             ".el-dialog__wrapper.new-gs-message-box.gs-dialog.gs-dialog-confirm, "
             ".el-dialog__wrapper.gs-dialog"
         )
-        dialog = self._wait_for_visible_dialog(save_dialog_selector)
-        no_refresh_text = self.selectors.get("application", {}).get("save_no_refresh_text", "保存不刷新")
+        save_dialog_title = application_selectors.get("save_dialog_title") or "提示"
+        dialog = self._wait_for_visible_dialog(
+            save_dialog_selector, title=str(save_dialog_title)
+        )
+        no_refresh_text = application_selectors.get("save_no_refresh_text", "保存不刷新")
         no_refresh = dialog.get_by_text(no_refresh_text, exact=True)
         if no_refresh.count() == 0:
             raise RuntimeError("Save dialog does not expose the expected '保存不刷新' option.")
         no_refresh.first.click()
-        confirm_text = self.selectors.get("application", {}).get("save_dialog_confirm_text", "确定")
-        confirm = dialog.get_by_text(confirm_text, exact=True)
-        if confirm.count() == 0:
-            confirm = dialog.locator("button").filter(has_text=confirm_text)
-        if confirm.count() == 0:
-            raise RuntimeError("Save confirmation dialog has no configured confirmation action.")
-        confirm.first.click()
+
+        # Some CNIPA prompts close immediately after "保存不刷新"; a second confirmation
+        # is optional and must not be required by a production profile.
+        confirm_text = application_selectors.get("save_dialog_confirm_text")
+        if isinstance(confirm_text, str) and confirm_text.strip():
+            confirm = dialog.get_by_text(confirm_text, exact=True)
+            if confirm.count() == 0:
+                confirm = dialog.locator("button").filter(has_text=confirm_text)
+            if confirm.count():
+                for index in range(confirm.count()):
+                    candidate = confirm.nth(index)
+                    if candidate.is_visible():
+                        candidate.click()
+                        break
         dialog.wait_for(state="hidden", timeout=self.timeout_ms)
         saved_selector = self._optional_selector("application.draft_saved")
         if saved_selector:

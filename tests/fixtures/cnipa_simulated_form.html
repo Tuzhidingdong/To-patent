@@ -62,9 +62,9 @@
     </div>
     <div class="collapse-card lxr" data-card="lxr">
       <h3 data-card-header>联系人</h3>
-      <input name="contact_name" aria-label="联系人">
-      <input name="contact_phone" aria-label="联系电话">
-      <input name="contact_email" aria-label="联系邮箱">
+      <input name="contact_name" aria-label="联系人" placeholder="请输入联系人姓名">
+      <input name="contact_phone" aria-label="联系电话" placeholder="请输入联系人电话">
+      <input name="contact_email" aria-label="联系邮箱" placeholder="请输入联系人邮箱">
     </div>
     <div class="collapse-card zyfy" data-card="zyfy">
       <h3 data-card-header>摘要附图</h3>
@@ -123,7 +123,7 @@
     <div class="el-message el-message--error" id="preview-error" style="display:none"></div>
     <div class="el-form-item__error" id="field-error" style="display:none"></div>
     <div class="el-dialog__wrapper new-gs-message-box gs-dialog gs-dialog-confirm" role="dialog" aria-modal="true">
-      <h3>保存确认</h3>
+      <h3>提示</h3>
       <button type="button" data-choice="save-no-refresh" aria-pressed="true">保存不刷新</button>
       <button type="button" data-choice="save-refresh">保存并刷新</button>
       <button type="button" id="save-confirm">确定</button>
@@ -140,6 +140,7 @@
   window.formalSubmitClicked=false;
   window.saveMode=null;
   window.forcePreviewError=false;
+  window.closeOnNoRefreshClick=false;
   const form=document.querySelector('#application-form');
   document.querySelector('#manual-login').addEventListener('click',()=>{
     document.querySelector('#login-required').style.display='none';
@@ -211,6 +212,9 @@
     window.saveMode='保存不刷新';
     document.querySelector('[data-choice="save-no-refresh"]').setAttribute('aria-pressed','true');
     document.querySelector('[data-choice="save-refresh"]').setAttribute('aria-pressed','false');
+    if(window.closeOnNoRefreshClick){
+      document.querySelector('.new-gs-message-box').style.display='none';
+    }
   });
   document.querySelector('[data-choice="save-refresh"]').addEventListener('click',()=>{
     window.saveMode='保存并刷新';

@@ -47,7 +47,7 @@ def _content_value(base: Path, key: str, value: Any) -> str:
 def load_submission_config(path: str | Path) -> dict[str, Any]:
     config_path = Path(path).expanduser().resolve()
     config = json.loads(config_path.read_text(encoding="utf-8"))
-    required = ("invention_title", "ipc_codes", "applicants", "inventors")
+    required = ("invention_title", "applicants", "inventors")
     missing = [key for key in required if key not in config]
     if missing:
         raise ValueError(f"Submission config is missing required keys: {', '.join(missing)}")
