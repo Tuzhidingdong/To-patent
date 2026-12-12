@@ -10,6 +10,7 @@ on:
       - "modules/global_audit/searchers/epo_ops.py"
       - "modules/global_audit/searchers/patentsview.py"
       - "tests/test_global_audit.py"
+      - "tests/test_public_smoke.py"
 
 jobs:
   smoke:
