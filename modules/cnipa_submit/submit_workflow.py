@@ -272,7 +272,12 @@ class CNIPASubmitWorkflow:
                 mode = modes.get(modal_name) or modes.get(f"{modal_name}s")
             mode = mode or application.get(f"{modal_name}_entry_mode")
         if str(mode or "").strip().lower() in {"modal", "dialog", "popup"}:
-            return dict(spec or {})
+            merged = (
+                {key: value for key, value in group_settings.items() if key != "fields"}
+                if isinstance(group_settings, dict) else {}
+            )
+            merged.update(spec or {})
+            return merged
         return None
 
     @staticmethod
@@ -387,6 +392,7 @@ class CNIPASubmitWorkflow:
             if select_control.count() == 0:
                 raise RuntimeError(f"Expected ElementUI select for {group_name}.{field_name}.")
             self._choose_dropdown_option(select_control, value, group_name, field_name)
+            return
 
         control = matched_row.locator(
             "input.el-input__inner, textarea.el-textarea__inner, input:not([type='hidden']), textarea"
