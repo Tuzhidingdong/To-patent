@@ -7,7 +7,7 @@
 配置项 \`five_doc_mode\`：
 
 - \`ckeditor\`：\`ckeditor_content\` 提供 \`claims\`、\`description\`、\`drawings\`、\`abstract\` 四个结构化 HTML 片段；工作流依次切换 \`#tab-Claims\`、\`#tab-Description\`、\`#tab-Drawings\`、\`#tab-Abstract\`，将内容注入可见的 \`.ck-content.editor1\`。
-- \`zip_upload\`：\`five_doc_zip\` 指向预先打包的 .zip，工作流通过 \`input.el-upload__input[accept=".zip"]\` 上传。 文件上限为 200 MB，压缩包必须至少包含一个 \`.xml\` 文件；只包含 \`.docx\` 的压缩包会被拒绝。附图批次仍单独限制为 30 MB。
+- \`zip_upload\`：\`five_doc_zip\` 指向预先打包的 .zip，工作流通过 \`input.el-upload__input[accept=".zip"]\` 上传。文件上限为 200 MB，压缩包必须至少包含一个 \`.xml\` 文件；只包含 \`.docx\` 的压缩包会被拒绝。附图批次仍单独限制为 30 MB。
 
 摘要附图图号通过 \`abstract_figure_number\` 写入摘要附图折叠卡片，不需要单独的 \`abstract_drawing.docx\`。若配置了附图，则必须给出正整数图号。
 
@@ -32,7 +32,7 @@ python -m modules.cnipa_submit.cli --config filing.json --selectors "C:\cnipa\cn
 ## 安装与测试
 
 \`\`\`powershell
-python -m pip install -r requirements.txt -r requirements.txt
+python -m pip install -r requirements.txt
 python -m playwright install chromium
 python -m pytest tests/test_cnipa_submit.py
 \`\`\`
