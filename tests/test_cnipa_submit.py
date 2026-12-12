@@ -81,28 +81,43 @@ def test_local_simulated_form_fills_uploads_preflights_and_saves_draft(page, tmp
     assert result["screenshots"]
 
 
-def test_login_hitl_pauses_then_resumes_and_persists_acknowledgement(page, tmp_path):
+def test_interrupted_login_hitl_is_resumed_from_persisted_checkpoint(page, tmp_path):
     config, _ = make_case(tmp_path)
     page.locator("#login-required").evaluate("(node) => node.style.display = 'block'")
-    calls = []
+    state_path = tmp_path / "state.json"
+    screenshots = tmp_path / "screenshots"
+
+    def simulate_process_interruption(checkpoint, message, screenshot):
+        raise RuntimeError("simulated process interruption")
+
+    first = CNIPASubmitWorkflow(
+        page, config, SELECTORS, state_path, screenshots,
+        dry_run=True, hitl_handler=simulate_process_interruption
+    )
+    with pytest.raises(RuntimeError, match="simulated process interruption"):
+        first.run()
+
+    interrupted_state = json.loads(state_path.read_text(encoding="utf-8"))
+    assert interrupted_state["pending_hitl"] == "login_identity_verification"
+
+    resumed_calls = []
 
     def manual_login(checkpoint, message, screenshot):
-        calls.append((checkpoint, message, screenshot))
+        resumed_calls.append(checkpoint)
+        assert Path(screenshot).is_file()
         page.locator("#manual-login").click()
 
-    state_path = tmp_path / "state.json"
-    workflow = CNIPASubmitWorkflow(
-        page, config, SELECTORS, state_path, tmp_path / "screenshots",
+    resumed = CNIPASubmitWorkflow(
+        page, config, SELECTORS, state_path, screenshots,
         dry_run=True, hitl_handler=manual_login
     )
-    result = workflow.run()
+    result = resumed.run()
 
-    assert calls[0][0] == "login_identity_verification"
-    assert Path(calls[0][2]).is_file()
+    assert resumed_calls == ["login_identity_verification"]
     assert result["status"] == "draft_saved_dry_run"
-    state = json.loads(state_path.read_text(encoding="utf-8"))
-    assert "login_identity_verification" in state["hitl_acknowledgements"]
-    assert state["pending_hitl"] is None
+    final_state = json.loads(state_path.read_text(encoding="utf-8"))
+    assert "login_identity_verification" in final_state["hitl_acknowledgements"]
+    assert final_state["pending_hitl"] is None
 
 
 def test_live_mode_hands_off_final_submit_without_clicking_it(page, tmp_path):
@@ -121,10 +136,27 @@ def test_live_mode_hands_off_final_submit_without_clicking_it(page, tmp_path):
     assert page.evaluate("window.formalSubmitClicked") is False
     assert workflow.state.current_step == "awaiting_human_finalization"
 
+    resumed = CNIPASubmitWorkflow(
+        page, config, SELECTORS, tmp_path / "state.json", tmp_path / "screenshots",
+        dry_run=False,
+        hitl_handler=lambda checkpoint, message, screenshot: pytest.fail(
+            "Already acknowledged final handoff must not be triggered twice"
+        ),
+    )
+    assert resumed.run()["status"] == "awaiting_human_finalization"
+
 
 def test_interrupted_upload_checkpoint_can_resume_without_reuploading_completed_items(page, tmp_path):
     config, _ = make_case(tmp_path)
     state_path = tmp_path / "state.json"
+    page.evaluate(
+        """() => {
+          window.uploadEvents = [];
+          document.querySelectorAll('input[type=file]').forEach((node) =>
+            node.addEventListener('change', () => window.uploadEvents.push(node.id || node.dataset.document))
+          );
+        }"""
+    )
     workflow = CNIPASubmitWorkflow(
         page, config, SELECTORS, state_path, tmp_path / "screenshots", dry_run=True
     )
@@ -132,13 +164,16 @@ def test_interrupted_upload_checkpoint_can_resume_without_reuploading_completed_
     workflow._open_application()
     workflow._fill_application_fields()
     workflow._upload_five_documents()
+    before_resume = page.evaluate("window.uploadEvents.length")
     saved = json.loads(state_path.read_text(encoding="utf-8"))
     assert saved["current_step"] == "five_documents_uploaded"
     assert len(saved["uploaded_documents"]) == 5
 
-    # Reconstructing the workflow from the same state must retain completed checkpoints.
     resumed = CNIPASubmitWorkflow(
         page, config, SELECTORS, state_path, tmp_path / "screenshots", dry_run=True
     )
+    resumed._upload_five_documents()
+
+    assert page.evaluate("window.uploadEvents.length") == before_resume
     assert resumed.state.has_step("fields_filled")
     assert set(resumed.state.uploaded_documents) == set(config["five_documents"])
