@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="zh-CN">
+<head><meta charset="utf-8"><title>CNIPA simulated filing form</title></head>
+<body>
+  <div id="login-required" style="display:none">请登录</div>
+  <button id="manual-login" type="button" onclick="document.querySelector('#login-required').style.display='none';document.querySelector('#logged-in').style.display='block'">模拟人工登录</button>
+  <span id="logged-in" style="display:none">已登录</span>
+  <button id="new-application" type="button" onclick="document.querySelector('#application-form').style.display='block'">新申请</button>
+  <section id="application-form" style="display:none">
+    <label>发明名称<input id="invention-title"></label>
+    <label>IPC<input id="ipc-codes"></label>
+    <div id="applicants">
+      <input name="applicant_name">
+      <input name="applicant_credit_code">
+      <input name="applicant_address">
+      <input name="applicant_postal_code">
+    </div>
+    <button id="add-applicant" type="button" onclick="addGroup('applicants','applicant')">增加申请人</button>
+    <div id="inventors">
+      <input name="inventor_name">
+      <input name="inventor_id_number">
+    </div>
+    <button id="add-inventor" type="button" onclick="addGroup('inventors','inventor')">增加发明人</button>
+    <div id="documents">
+      <input type="file" data-document="request">
+      <input type="file" data-document="description">
+      <input type="file" data-document="claims">
+      <input type="file" data-document="abstract">
+      <input type="file" data-document="abstract_drawing">
+    </div>
+    <input id="black-white-drawings" type="file" multiple>
+    <button id="run-preflight" type="button" onclick="document.querySelector('#preflight-results').textContent='模拟预检通过：五书文件已选择；请申请人复核附图和形式要求。';document.querySelector('#preflight-results').style.display='block'">格式预检</button>
+    <pre id="preflight-results" style="display:none"></pre>
+    <button id="save-draft" type="button" onclick="document.querySelector('#draft-saved').style.display='block'">保存草稿</button>
+    <span id="draft-saved" style="display:none">草稿已保存</span>
+    <div id="fee-reduction-required" style="display:none">请确认费减</div>
+    <div id="signature-required" style="display:none">请签名</div>
+    <button id="formal-submit" type="button" onclick="window.formalSubmitClicked=true">正式提交（测试页面；工作流严禁点击）</button>
+  </section>
+  <script>
+    function addGroup(containerId, kind) {
+      const container = document.getElementById(containerId);
+      const names = kind === 'applicant'
+        ? ['applicant_name','applicant_credit_code','applicant_address','applicant_postal_code']
+        : ['inventor_name','inventor_id_number'];
+      for (const name of names) {
+        const input = document.createElement('input');
+        input.name = name;
+        container.appendChild(input);
+      }
+    }
+    window.formalSubmitClicked = false;
+  </script>
+</body>
+</html>
