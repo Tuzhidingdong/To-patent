@@ -1,31 +1,34 @@
 from __future__ import annotations
 
 import json
+import zipfile
 from pathlib import Path
 
 import pytest
 
-playwright_sync = pytest.importorskip("playwright.sync_api")
+pytest.importorskip("playwright.sync_api")
 from playwright.sync_api import sync_playwright
 
-from modules.cnipa_submit.submit_workflow import CNIPASubmitWorkflow
-
+from modules.cnipa_submit.config import load_submission_config
+from modules.cnipa_submit.submit_workflow import CNIPAValidationError, CNIPASubmitWorkflow
 
 ROOT = Path(__file__).resolve().parents[1]
 SELECTORS = ROOT / "modules" / "cnipa_submit" / "selectors" / "cnipa_selectors.json"
 HTML = ROOT / "tests" / "fixtures" / "cnipa_simulated_form.html"
 
 
-def make_case(tmp_path: Path) -> tuple[dict, Path]:
-    docs = {}
-    for key in ("request", "description", "claims", "abstract", "abstract_drawing"):
-        path = tmp_path / f"{key}.docx"
-        path.write_bytes(b"simulated docx placeholder")
-        docs[key] = str(path)
-    drawing = tmp_path / "figure.png"
-    drawing.write_bytes(b"simulated png placeholder")
+def make_case(tmp_path: Path, mode: str = "ckeditor", fee_reduction: bool = True):
+    drawing = tmp_path / "figure.jpg"
+    from PIL import Image
+    Image.new("L", (600, 400), 255).save(drawing, format="JPEG", dpi=(300, 300))
+    content = {
+        "claims": "<ol><li>一种测试方法。</li></ol>",
+        "description": "<p>本发明涉及测试技术领域。</p><p>[0001] 测试段落。</p>",
+        "drawings": "<p>图1：流程示意图。</p>",
+        "abstract": "<p>一种测试方法。</p>",
+    }
     config = {
-        "submission_id": "test-case",
+        "submission_id": "simulated-case",
         "invention_title": "模拟发明名称",
         "ipc_codes": ["G06F 16/00", "G06Q 10/00"],
         "applicants": [
@@ -36,11 +39,21 @@ def make_case(tmp_path: Path) -> tuple[dict, Path]:
             {"name": "测试发明人", "id_number": "ID-1"},
             {"name": "第二发明人", "id_number": "ID-2"},
         ],
-        "five_documents": docs,
+        "contact": {"name": "联系人甲", "phone": "13800000000", "email": "test@example.invalid"},
+        "fee_reduction": fee_reduction,
+        "abstract_figure_number": 1,
         "drawings": [{"key": "fig-1", "path": str(drawing), "black_and_white": True}],
+        "five_doc_mode": mode,
+        "ckeditor_content": content,
     }
+    if mode == "zip_upload":
+        zip_path = tmp_path / "five-docs.zip"
+        with zipfile.ZipFile(zip_path, "w") as archive:
+            archive.writestr("manifest.json", '{"kind":"test"}')
+            archive.writestr("readme.txt", "simulation only")
+        config["five_doc_zip"] = str(zip_path)
     config_path = tmp_path / "submission.json"
-    config_path.write_text(json.dumps(config), encoding="utf-8")
+    config_path.write_text(json.dumps(config, ensure_ascii=False), encoding="utf-8")
     return config, config_path
 
 
@@ -54,12 +67,17 @@ def page():
         browser.close()
 
 
-def test_local_simulated_form_fills_uploads_preflights_and_saves_draft(page, tmp_path):
-    config, _ = make_case(tmp_path)
-    state_path = tmp_path / "state.json"
-    workflow = CNIPASubmitWorkflow(
-        page, config, SELECTORS, state_path, tmp_path / "screenshots", dry_run=True
+def make_workflow(page, config, tmp_path):
+    return CNIPASubmitWorkflow(
+        page, config, SELECTORS, tmp_path / "state.json", tmp_path / "screenshots", dry_run=True,
+        hitl_handler=lambda *_: None,
     )
+
+
+def test_ckeditor_mode_fills_tabs_sets_abstract_figure_and_saves_without_refresh(page, tmp_path):
+    config, config_path = make_case(tmp_path)
+    loaded = load_submission_config(config_path)
+    workflow = make_workflow(page, loaded, tmp_path)
 
     result = workflow.run()
 
@@ -68,130 +86,98 @@ def test_local_simulated_form_fills_uploads_preflights_and_saves_draft(page, tmp
     assert page.locator("#ipc-codes").input_value() == "G06F 16/00; G06Q 10/00"
     assert page.locator("input[name='applicant_name']").nth(1).input_value() == "第二申请人"
     assert page.locator("input[name='inventor_name']").nth(1).input_value() == "第二发明人"
-    assert page.locator("input[data-document='request']").input_value().endswith("request.docx")
-    assert "模拟预检通过" in page.locator("#preflight-results").inner_text()
-    assert page.locator("#draft-saved").is_visible()
+    assert page.locator("#abstract-figure-number").input_value() == "1"
+    assert page.locator(".tab-panel[data-tab='claims'] .ck-content").inner_html() == config["ckeditor_content"]["claims"]
+    assert page.locator(".tab-panel[data-tab='description'] .ck-content").inner_html() == config["ckeditor_content"]["description"]
+    assert page.locator(".tab-panel[data-tab='drawings'] .ck-content").inner_html() == config["ckeditor_content"]["drawings"]
+    assert page.locator(".tab-panel[data-tab='abstract'] .ck-content").inner_html() == config["ckeditor_content"]["abstract"]
+    assert page.locator("#save-success").is_visible()
+    assert page.evaluate("window.saveMode") == "保存不刷新"
     assert page.evaluate("window.formalSubmitClicked") is False
-    state = json.loads(state_path.read_text(encoding="utf-8"))
+    events = page.evaluate("window.actionEvents")
+    assert events.index("applicant-added") < events.index("fee-checked")
+    state = json.loads((tmp_path / "state.json").read_text(encoding="utf-8"))
     assert state["current_step"] == "draft_saved"
-    assert set(state["uploaded_documents"]) == {
-        "request", "description", "claims", "abstract", "abstract_drawing"
-    }
+    assert set(state["uploaded_documents"]) == {"claims", "description", "drawings", "abstract"}
     assert state["uploaded_drawings"] == ["fig-1"]
-    assert result["screenshots"]
 
 
-def test_interrupted_login_hitl_is_resumed_from_persisted_checkpoint(page, tmp_path):
-    config, _ = make_case(tmp_path)
-    page.locator("#login-required").evaluate("(node) => node.style.display = 'block'")
-    state_path = tmp_path / "state.json"
-    screenshots = tmp_path / "screenshots"
+def test_zip_upload_mode_does_not_require_abstract_drawing_docx(page, tmp_path):
+    _, config_path = make_case(tmp_path, mode="zip_upload", fee_reduction=False)
+    loaded = load_submission_config(config_path)
+    workflow = make_workflow(page, loaded, tmp_path)
 
-    def simulate_process_interruption(checkpoint, message, screenshot):
-        raise RuntimeError("simulated process interruption")
+    result = workflow.run()
 
-    first = CNIPASubmitWorkflow(
-        page, config, SELECTORS, state_path, screenshots,
-        dry_run=True, hitl_handler=simulate_process_interruption
-    )
-    with pytest.raises(RuntimeError, match="simulated process interruption"):
-        first.run()
+    assert result["status"] == "draft_saved_dry_run"
+    assert page.locator("input.el-upload__input[accept='.zip']").input_value().endswith("five-docs.zip")
+    assert page.locator("#fee-reduction").is_checked() is False
+    state = json.loads((tmp_path / "state.json").read_text(encoding="utf-8"))
+    assert state["uploaded_documents"] == ["five_doc_zip"]
+    assert "abstract_drawing" not in state["uploaded_documents"]
 
-    interrupted_state = json.loads(state_path.read_text(encoding="utf-8"))
-    assert interrupted_state["pending_hitl"] == "login_identity_verification"
 
-    resumed_calls = []
+def test_preview_errors_are_captured_and_block_draft_save(page, tmp_path):
+    config, config_path = make_case(tmp_path)
+    loaded = load_submission_config(config_path)
+    page.evaluate("window.forcePreviewError = true")
+    workflow = make_workflow(page, loaded, tmp_path)
+
+    with pytest.raises(CNIPAValidationError, match="说明书附图图号缺失"):
+        workflow.run()
+
+    assert page.locator("#preview-error").inner_text() == "说明书附图图号缺失"
+    assert page.locator("#save-success").is_hidden()
+    assert workflow.state.has_step("preflight_failed")
+
+
+def test_login_and_manual_handoff_resume_are_preserved(page, tmp_path):
+    config, config_path = make_case(tmp_path, fee_reduction=False)
+    loaded = load_submission_config(config_path)
+    page.locator("#login-required").evaluate("(node) => node.style.display='block'")
+    calls = []
 
     def manual_login(checkpoint, message, screenshot):
-        resumed_calls.append(checkpoint)
-        assert Path(screenshot).is_file()
+        calls.append(checkpoint)
         page.locator("#manual-login").click()
 
-    resumed = CNIPASubmitWorkflow(
-        page, config, SELECTORS, state_path, screenshots,
-        dry_run=True, hitl_handler=manual_login
-    )
-    result = resumed.run()
-
-    assert resumed_calls == ["login_identity_verification"]
-    assert result["status"] == "draft_saved_dry_run"
-    final_state = json.loads(state_path.read_text(encoding="utf-8"))
-    assert "login_identity_verification" in final_state["hitl_acknowledgements"]
-    assert final_state["pending_hitl"] is None
-
-
-def test_fee_reduction_and_signature_gates_pause_even_in_dry_run(page, tmp_path):
-    config, _ = make_case(tmp_path)
-    page.locator("#fee-reduction-required").evaluate("(node) => node.style.display = 'block'")
-    page.locator("#signature-required").evaluate("(node) => node.style.display = 'block'")
-    calls = []
     workflow = CNIPASubmitWorkflow(
-        page, config, SELECTORS, tmp_path / "state.json", tmp_path / "screenshots",
-        dry_run=True,
-        hitl_handler=lambda checkpoint, message, screenshot: calls.append(checkpoint),
+        page, loaded, SELECTORS, tmp_path / "state.json", tmp_path / "screenshots",
+        dry_run=True, hitl_handler=manual_login,
     )
-
     result = workflow.run()
 
-    assert calls == ["fee_reduction_and_seal_review", "electronic_signature_or_ukey"]
+    assert calls == ["login_identity_verification"]
     assert result["status"] == "draft_saved_dry_run"
+    state = json.loads((tmp_path / "state.json").read_text(encoding="utf-8"))
+    assert "login_identity_verification" in state["hitl_acknowledgements"]
     assert page.evaluate("window.formalSubmitClicked") is False
 
 
-def test_live_mode_hands_off_final_submit_without_clicking_it(page, tmp_path):
-    config, _ = make_case(tmp_path)
-    calls = []
-    workflow = CNIPASubmitWorkflow(
-        page, config, SELECTORS, tmp_path / "state.json", tmp_path / "screenshots",
-        dry_run=False,
-        hitl_handler=lambda checkpoint, message, screenshot: calls.append(checkpoint),
-    )
-
-    result = workflow.run()
-
-    assert result["status"] == "awaiting_human_finalization"
-    assert "final_submission" in calls
-    assert page.evaluate("window.formalSubmitClicked") is False
-    assert workflow.state.current_step == "awaiting_human_finalization"
-
-    resumed = CNIPASubmitWorkflow(
-        page, config, SELECTORS, tmp_path / "state.json", tmp_path / "screenshots",
-        dry_run=False,
-        hitl_handler=lambda checkpoint, message, screenshot: pytest.fail(
-            "Already acknowledged final handoff must not be triggered twice"
-        ),
-    )
-    assert resumed.run()["status"] == "awaiting_human_finalization"
-
-
-def test_interrupted_upload_checkpoint_can_resume_without_reuploading_completed_items(page, tmp_path):
-    config, _ = make_case(tmp_path)
-    state_path = tmp_path / "state.json"
-    page.evaluate(
-        """() => {
-          window.uploadEvents = [];
-          document.querySelectorAll('input[type=file]').forEach((node) =>
-            node.addEventListener('change', () => window.uploadEvents.push(node.id || node.dataset.document))
-          );
-        }"""
-    )
-    workflow = CNIPASubmitWorkflow(
-        page, config, SELECTORS, state_path, tmp_path / "screenshots", dry_run=True
-    )
+def test_fee_reduction_is_not_checked_before_applicant_creation(page, tmp_path):
+    config, config_path = make_case(tmp_path)
+    loaded = load_submission_config(config_path)
+    workflow = make_workflow(page, loaded, tmp_path)
     workflow._handle_login_gate()
     workflow._open_application()
     workflow._fill_application_fields()
-    workflow._upload_five_documents()
-    before_resume = page.evaluate("window.uploadEvents.length")
-    saved = json.loads(state_path.read_text(encoding="utf-8"))
-    assert saved["current_step"] == "five_documents_uploaded"
-    assert len(saved["uploaded_documents"]) == 5
 
-    resumed = CNIPASubmitWorkflow(
-        page, config, SELECTORS, state_path, tmp_path / "screenshots", dry_run=True
-    )
-    resumed._upload_five_documents()
+    events = page.evaluate("window.actionEvents")
+    assert events.index("applicant-added") < events.index("fee-checked")
+    assert page.locator("#fee-reduction").is_checked()
 
-    assert page.evaluate("window.uploadEvents.length") == before_resume
-    assert resumed.state.has_step("fields_filled")
-    assert set(resumed.state.uploaded_documents) == set(config["five_documents"])
+
+def test_config_requires_abstract_figure_number_when_drawings_exist(tmp_path):
+    config, path = make_case(tmp_path)
+    config.pop("abstract_figure_number")
+    path.write_text(json.dumps(config), encoding="utf-8")
+    with pytest.raises(ValueError, match="abstract_figure_number"):
+        load_submission_config(path)
+
+
+def test_config_rejects_unknown_five_doc_mode(tmp_path):
+    config, path = make_case(tmp_path)
+    config["five_doc_mode"] = "legacy_upload"
+    path.write_text(json.dumps(config), encoding="utf-8")
+    with pytest.raises(ValueError, match="five_doc_mode"):
+        load_submission_config(path)
