@@ -120,6 +120,24 @@ def test_interrupted_login_hitl_is_resumed_from_persisted_checkpoint(page, tmp_p
     assert final_state["pending_hitl"] is None
 
 
+def test_fee_reduction_and_signature_gates_pause_even_in_dry_run(page, tmp_path):
+    config, _ = make_case(tmp_path)
+    page.locator("#fee-reduction-required").evaluate("(node) => node.style.display = 'block'")
+    page.locator("#signature-required").evaluate("(node) => node.style.display = 'block'")
+    calls = []
+    workflow = CNIPASubmitWorkflow(
+        page, config, SELECTORS, tmp_path / "state.json", tmp_path / "screenshots",
+        dry_run=True,
+        hitl_handler=lambda checkpoint, message, screenshot: calls.append(checkpoint),
+    )
+
+    result = workflow.run()
+
+    assert calls == ["fee_reduction_and_seal_review", "electronic_signature_or_ukey"]
+    assert result["status"] == "draft_saved_dry_run"
+    assert page.evaluate("window.formalSubmitClicked") is False
+
+
 def test_live_mode_hands_off_final_submit_without_clicking_it(page, tmp_path):
     config, _ = make_case(tmp_path)
     calls = []
