@@ -256,7 +256,7 @@ class CNIPASubmitWorkflow:
 
     @staticmethod
     def _normalize_label(value: str) -> str:
-        return re.sub(r"\\s+", "", value or "").replace("：", ":").rstrip(":：")
+        return re.sub(r"\s+", "", value or "").replace("：", ":").rstrip(":：")
 
     def _field_label_candidates(
         self, group_name: str, field_name: str, field_spec: Any
