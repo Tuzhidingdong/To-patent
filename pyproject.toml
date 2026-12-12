@@ -1,0 +1,42 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "to-patent"
+version = "0.3.0"
+description = "Modular patent drafting, revision, and independent global prior-art audit toolkit"
+requires-python = ">=3.10"
+dependencies = [
+  "pydantic>=2.7,<3",
+  "pypdf>=5,<7",
+  "PyMuPDF>=1.24,<2",
+  "python-docx>=1.1,<2",
+  "lxml>=5,<7",
+  "latex2mathml>=3,<4",
+  "Pillow>=10,<13",
+  "httpx>=0.27,<1",
+  "playwright>=1.48,<2",
+  "pytest>=8,<9",
+]
+
+[project.optional-dependencies]
+test = ["pytest>=8,<9"]
+
+[project.scripts]
+to-patent = "to_patent:main"
+to-patent-global-audit = "modules.global_audit.cli:main"
+
+[tool.setuptools]
+py-modules = ["to_patent"]
+
+[tool.setuptools.packages.find]
+where = ["."]
+include = ["core*", "modules*"]
+
+[tool.pytest.ini_options]
+testpaths = ["core", "tests"]
+addopts = "-ra"
+markers = [
+  "network: optional public endpoint smoke tests; run separately with RUN_PUBLIC_SMOKE=1",
+]

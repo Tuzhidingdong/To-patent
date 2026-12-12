@@ -1,0 +1,31 @@
+name: public-patent-search-smoke
+
+on:
+  workflow_dispatch:
+  push:
+    branches: ["feat/global-search-and-examiner"]
+    paths:
+      - ".github/workflows/public-smoke.yml"
+      - "modules/global_audit/models.py"
+      - "modules/global_audit/searchers/epo_ops.py"
+      - "modules/global_audit/searchers/patentsview.py"
+      - "tests/test_global_audit.py"
+      - "tests/test_public_smoke.py"
+
+jobs:
+  smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - run: python -m pip install -e ".[test]"
+      - run: python -m pytest -q -s -m network
+        env:
+          RUN_PUBLIC_SMOKE: "1"
+          EPO_OPS_KEY: ${{ secrets.EPO_OPS_KEY }}
+          EPO_OPS_SECRET: ${{ secrets.EPO_OPS_SECRET }}
+          PATENTSVIEW_API_KEY: ${{ secrets.PATENTSVIEW_API_KEY }}
+          KIPRIS_API_KEY: ${{ secrets.KIPRIS_API_KEY }}
