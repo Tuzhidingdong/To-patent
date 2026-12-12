@@ -35,6 +35,7 @@ class SubmissionState:
         if not state_path.exists():
             return cls(submission_id=submission_id)
         data = json.loads(state_path.read_text(encoding="utf-8"))
+        data.pop("core_contract", None)
         state = cls(**data)
         if state.submission_id != submission_id:
             raise ValueError(
@@ -47,7 +48,9 @@ class SubmissionState:
         state_path = Path(path)
         state_path.parent.mkdir(parents=True, exist_ok=True)
         self.updated_at = _utc_now()
-        payload = json.dumps(asdict(self), ensure_ascii=False, indent=2)
+        payload_data = asdict(self)
+        payload_data["core_contract"] = self.to_core_contract().model_dump(mode="json")
+        payload = json.dumps(payload_data, ensure_ascii=False, indent=2)
         fd, temporary_name = tempfile.mkstemp(
             prefix=f".{state_path.name}.", suffix=".tmp", dir=state_path.parent
         )
@@ -61,6 +64,9 @@ class SubmissionState:
         finally:
             if os.path.exists(temporary_name):
                 os.unlink(temporary_name)
+
+    def to_core_contract(self):
+        return to_core_contract(self)
 
     def has_step(self, step: str) -> bool:
         return step in self.completed_steps
@@ -99,3 +105,62 @@ class SubmissionState:
         self.pending_hitl = None
         self.history.append({"event": "hitl_acknowledged", "checkpoint": checkpoint, "at": _utc_now()})
         self.save(state_path)
+
+
+def to_core_contract(state: SubmissionState):
+    """Map browser checkpoints to the canonical filing-state contract."""
+    from core.schema import (
+        SubmissionState as CoreSubmissionState,
+        SubmissionStep,
+        UploadedFile,
+        to_core_contract as validate_core,
+    )
+
+    raw_step = str(state.current_step or "started").lower()
+    waiting = bool(state.pending_hitl) or raw_step in {
+        "awaiting_human_finalization", "waiting_human"
+    }
+    if waiting:
+        step = SubmissionStep.WAITING_HUMAN
+    elif raw_step in {"failed", "error"}:
+        step = SubmissionStep.FAILED
+    elif raw_step == "rejected":
+        step = SubmissionStep.REJECTED
+    elif raw_step == "submitted":
+        step = SubmissionStep.SUBMITTED
+    elif raw_step == "accepted":
+        step = SubmissionStep.ACCEPTED
+    elif raw_step in {
+        "five_documents_uploaded", "drawings_uploaded",
+        "uploaded_documents", "uploaded_drawings"
+    }:
+        step = SubmissionStep.UPLOADING
+    elif raw_step in {"preflight_completed", "draft_saved"}:
+        step = SubmissionStep.READY_TO_UPLOAD
+    elif raw_step in {"started", "not_started"}:
+        step = SubmissionStep.NOT_STARTED
+    else:
+        step = SubmissionStep.PREPARING
+
+    uploaded = [
+        UploadedFile(filename=name, document_type="application_document")
+        for name in state.uploaded_documents
+    ]
+    uploaded.extend(
+        UploadedFile(filename=name, document_type="drawing")
+        for name in state.uploaded_drawings
+    )
+    reason = None
+    if waiting:
+        reason = state.pending_hitl or (
+            "Final submission, payment, and signature require explicit applicant action."
+        )
+    return validate_core({
+        "application_id": state.submission_id,
+        "current_step": step,
+        "uploaded_files": uploaded,
+        "waiting_for_human": waiting,
+        "human_handoff_reason": reason,
+        "updated_at": state.updated_at,
+    }, CoreSubmissionState)
+
