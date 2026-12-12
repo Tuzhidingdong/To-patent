@@ -1,0 +1,44 @@
+{
+  "_comment": "Illustrative CSS mapping for a simulated/local portal. Inspect the actual CNIPA page and update selectors here; core workflow code must not contain site-specific locators.",
+  "hitl": {
+    "login_required": "#login-required",
+    "fee_reduction": "#fee-reduction-required",
+    "electronic_signature": "#signature-required",
+    "final_submit": "#formal-submit"
+  },
+  "application": {
+    "new_application": "#new-application",
+    "application_form": "#application-form",
+    "resume_draft": "#resume-draft",
+    "fields": {
+      "invention_title": "#invention-title",
+      "ipc_codes": "#ipc-codes"
+    },
+    "add_applicant": "#add-applicant",
+    "add_inventor": "#add-inventor",
+    "preflight_button": "#run-preflight",
+    "preflight_results": "#preflight-results",
+    "save_draft": "#save-draft",
+    "draft_saved": "#draft-saved"
+  },
+  "applicant_fields": {
+    "name": "input[name='applicant_name']",
+    "unified_social_credit_code": "input[name='applicant_credit_code']",
+    "address": "input[name='applicant_address']",
+    "postal_code": "input[name='applicant_postal_code']"
+  },
+  "inventor_fields": {
+    "name": "input[name='inventor_name']",
+    "id_number": "input[name='inventor_id_number']"
+  },
+  "uploads": {
+    "five_documents": {
+      "request": "input[data-document='request']",
+      "description": "input[data-document='description']",
+      "claims": "input[data-document='claims']",
+      "abstract": "input[data-document='abstract']",
+      "abstract_drawing": "input[data-document='abstract_drawing']"
+    },
+    "drawings": "#black-white-drawings"
+  }
+}
