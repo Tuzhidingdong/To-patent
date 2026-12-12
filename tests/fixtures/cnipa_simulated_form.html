@@ -196,7 +196,7 @@
     else {err.textContent='';err.style.display='none';}
   });
   document.querySelector('#save').addEventListener('click',()=>{
-    document.querySelector('.el-dialog__wrapper.gs-dialog').style.display='block';
+    document.querySelector('.new-gs-message-box').style.display='block';
   });
   document.querySelector('[data-choice="save-no-refresh"]').addEventListener('click',()=>{
     window.saveMode='保存不刷新';
@@ -209,7 +209,7 @@
     document.querySelector('[data-choice="save-no-refresh"]').setAttribute('aria-pressed','false');
   });
   document.querySelector('#save-confirm').addEventListener('click',()=>{
-    document.querySelector('.el-dialog__wrapper.gs-dialog').style.display='none';
+    document.querySelector('.new-gs-message-box').style.display='none';
     document.querySelector('#save-success').style.display='inline';
   });
   document.querySelector('#formal-submit').addEventListener('click',()=>window.formalSubmitClicked=true);
