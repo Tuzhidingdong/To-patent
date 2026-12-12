@@ -37,9 +37,17 @@ def test_public_patent_search_interfaces_smoke():
         "not_configured", "unavailable", "error",
     }
     assert all(result.status in allowed_states for result in results)
+    # At least one actual public search portal must respond; the reserved JP/KR
+    # adapters and missing API credentials do not count as a live endpoint.
+    public_portals = {"CNIPA", "Google Patents", "WIPO PATENTSCOPE"}
+    assert any(
+        result.provider in public_portals and result.status in {"ok", "portal_only"}
+        for result in results
+    ), "No public patent search portal responded successfully."
     # Keep the per-provider status visible in CI logs without assuming every portal is scrapeable.
     for result in sorted(results, key=lambda item: item.provider):
         print(
             f"{result.provider}: {result.status}; "
-            f"{len(result.records)} records; {result.elapsed_seconds:.2f}s; {result.search_url}"
+            f"{len(result.records)} records; {result.elapsed_seconds:.2f}s; "
+            f"{result.search_url}; error={result.error}"
         )

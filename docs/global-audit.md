@@ -18,7 +18,7 @@ The main API is GlobalAuditRunner.run(TechnicalProposal). The command-line entry
 | J-PlatPat | Reserved portal adapter and public entry URL | No undocumented browser scraping is attempted. |
 | KIPRIS | Reserved Open API adapter | Set KIPRIS_API_KEY and configure the approved service endpoint when available; this version does not guess account-specific endpoint contracts. |
 
-All search sources implement the same AdapterResponse status contract. Statuses include ok, no_results, portal_only, requires_credentials, not_configured, timeout, unavailable and error. A missing/blocked endpoint is not silently reported as zero prior-art hits.
+All search sources implement the same AdapterResponse status contract. Statuses include ok, no_results, portal_only, requires_credentials, not_configured, timeout, unavailable and error. A missing/blocked endpoint is not silently reported as zero prior-art hits. `portal_only` means the portal responded but the server-rendered result page did not expose records to this parser; it is not a zero-hit search. The live smoke suite requires at least one real public portal (CNIPA PSS, Google Patents, or WIPO PATENTSCOPE) to respond successfully.
 
 Chinese-English query expansion uses an offline glossary and supports an injected translator callable. IPC and CPC codes are combined with keyword expressions. The coordinator submits provider searches concurrently and de-duplicates records by normalized publication number, preferring the most complete bibliographic record.
 
