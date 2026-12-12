@@ -348,6 +348,17 @@ class CNIPASubmitWorkflow:
         control.first.wait_for(state="visible", timeout=self.timeout_ms)
         control.first.fill(str(value))
 
+    def _wait_for_visible_dialog(self, selector: str) -> Any:
+        dialogs = self.page.locator(selector)
+        attempts = max(1, self.timeout_ms // 100)
+        for _ in range(attempts):
+            for index in range(dialogs.count()):
+                candidate = dialogs.nth(index)
+                if candidate.is_visible():
+                    return candidate
+            self.page.wait_for_timeout(100)
+        raise TimeoutError(f"No visible dialog matched selector: {selector}")
+
     def _open_modal_record(
         self, card_name: str, modal_name: str, spec: dict[str, Any]
     ) -> tuple[Any, Any]:
@@ -370,25 +381,18 @@ class CNIPASubmitWorkflow:
         dialog_selector = str(
             spec.get("dialog_selector") or ".el-dialog__wrapper.dw-80.gs-dialog"
         )
-        dialogs = self.page.locator(dialog_selector)
-        dialogs.first.wait_for(state="visible", timeout=self.timeout_ms)
-        dialog = None
+        dialog = self._wait_for_visible_dialog(dialog_selector)
         expected_title = str(spec.get("title") or ("新增申请人" if modal_name == "applicant" else "新增发明人"))
         title_selector = str(spec.get("title_selector") or ".el-dialog__title, h3, h4")
-        for index in range(dialogs.count()):
-            candidate = dialogs.nth(index)
-            if not candidate.is_visible():
-                continue
-            title_nodes = candidate.locator(title_selector)
-            title_text = " ".join(
-                title_nodes.nth(i).inner_text().strip()
-                for i in range(title_nodes.count())
+        title_nodes = dialog.locator(title_selector)
+        title_text = " ".join(
+            title_nodes.nth(i).inner_text().strip()
+            for i in range(title_nodes.count())
+        )
+        if expected_title not in title_text and expected_title not in dialog.inner_text():
+            raise RuntimeError(
+                f"Visible dialog does not have the expected {modal_name} title {expected_title!r}."
             )
-            if expected_title in title_text or expected_title in candidate.inner_text():
-                dialog = candidate
-                break
-        if dialog is None:
-            raise RuntimeError(f"Visible {modal_name} dialog titled {expected_title!r} was not found.")
 
         form_selector = str(spec.get("form_selector") or (
             "form.el-form.demo-inline-form" if modal_name == "applicant"
@@ -640,16 +644,7 @@ class CNIPASubmitWorkflow:
             ".el-dialog__wrapper.new-gs-message-box.gs-dialog.gs-dialog-confirm, "
             ".el-dialog__wrapper.gs-dialog"
         )
-        dialogs = self.page.locator(save_dialog_selector)
-        dialog = None
-        for index in range(dialogs.count()):
-            candidate = dialogs.nth(index)
-            if candidate.is_visible():
-                dialog = candidate
-                break
-        if dialog is None:
-            dialogs.first.wait_for(state="visible", timeout=self.timeout_ms)
-            dialog = dialogs.first
+        dialog = self._wait_for_visible_dialog(save_dialog_selector)
         no_refresh_text = self.selectors.get("application", {}).get("save_no_refresh_text", "保存不刷新")
         no_refresh = dialog.get_by_text(no_refresh_text, exact=True)
         if no_refresh.count() == 0:
