@@ -1,17 +1,36 @@
 name: tests
+
 on:
   push:
     branches: [main, "feat/**"]
   pull_request:
     branches: [main]
+  workflow_dispatch:
+
 jobs:
-  pytest:
+  unit:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: "3.11"
+          cache: pip
+      - run: python -m pip install --upgrade pip
       - run: python -m pip install -r requirements.txt
+      - run: python -m playwright install --with-deps chromium
       - run: python -m compileall -q core modules to_patent.py
-      - run: pytest core/ tests/
+      - run: python -m pytest core/ tests/ -m "not network" -q
+
+  network-smoke:
+    if: ${{ github.event_name == 'workflow_dispatch' || vars.RUN_PUBLIC_SMOKE == 'true' }}
+    runs-on: ubuntu-latest
+    env:
+      RUN_PUBLIC_SMOKE: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - run: python -m pip install -r requirements.txt
+      - run: python -m pytest tests/test_public_smoke.py -m network -q
