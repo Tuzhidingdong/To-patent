@@ -1,0 +1,36 @@
+{
+  "submission_id": "replace-with-your-local-case-id",
+  "urls": {
+    "portal": ""
+  },
+  "invention_title": "一种示例发明名称",
+  "ipc_codes": ["G06F 16/00", "G06Q 10/00"],
+  "applicants": [
+    {
+      "name": "请替换为申请人名称",
+      "unified_social_credit_code": "请在本地填写",
+      "address": "请在本地填写",
+      "postal_code": "000000"
+    }
+  ],
+  "inventors": [
+    {
+      "name": "请替换为发明人姓名",
+      "id_number": "请在本地填写"
+    }
+  ],
+  "five_documents": {
+    "request": "files/request.docx",
+    "description": "files/description.docx",
+    "claims": "files/claims.docx",
+    "abstract": "files/abstract.docx",
+    "abstract_drawing": "files/abstract_drawing.docx"
+  },
+  "drawings": [
+    {
+      "key": "figure_1",
+      "path": "files/figure_1.png",
+      "black_and_white": true
+    }
+  ]
+}
