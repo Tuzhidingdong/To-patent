@@ -141,8 +141,9 @@ class SearchCoordinator:
         started = time.monotonic()
         timeout_seconds = max(1.0, float(timeout_seconds))
         responses: list[AdapterResponse] = []
-        with concurrent.futures.ThreadPoolExecutor(max_workers=self.max_workers) as pool:
-            futures = {pool.submit(adapter.search, query): adapter for adapter in self.adapters}
+        pool = concurrent.futures.ThreadPoolExecutor(max_workers=self.max_workers)
+        futures = {pool.submit(adapter.search, query): adapter for adapter in self.adapters}
+        try:
             try:
                 for future in concurrent.futures.as_completed(
                     futures, timeout=max(0.1, timeout_seconds - (time.monotonic() - started))
@@ -165,6 +166,9 @@ class SearchCoordinator:
                         elapsed_seconds=timeout_seconds,
                         error=f"provider exceeded the {timeout_seconds:.0f}s global deadline",
                     ))
+        finally:
+            # Do not wait for a stuck third-party adapter after the global deadline.
+            pool.shutdown(wait=False, cancel_futures=True)
 
         unique: dict[str, PriorArtRecord] = {}
         without_number: list[PriorArtRecord] = []
