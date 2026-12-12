@@ -42,3 +42,16 @@ def test_top_level_cli_help_lists_modes():
     )
     assert result.returncode == 0
     assert all(mode in result.stdout for mode in ("draft", "revise", "audit", "submit"))
+
+
+def test_top_level_cli_forwards_browser_search_option():
+    result = subprocess.run(
+        [sys.executable, "to_patent.py", "--mode", "audit", "--help"],
+        cwd=ROOT,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert result.returncode == 0, result.stderr
+    assert "--browser-search" in result.stdout
+    assert "--browser-cdp-url" in result.stdout

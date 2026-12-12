@@ -17,10 +17,10 @@ class PatentsViewAdapter(SearchAdapter):
     home_url = "https://ppubs.uspto.gov/pubwebapp/"
     api_url = "https://search.patentsview.org/api/v1/publication/"
 
-    def __init__(self, transport: HttpTransport | None = None, timeout: float = 9.0,
+    def __init__(self, transport: HttpTransport | None = None, timeout: float | None = None,
                  api_key: str | None = None):
         self.transport = transport or HttpTransport()
-        self.timeout = timeout
+        self.timeout = max(0.5, float(timeout if timeout is not None else getattr(self.transport, "timeout", 9)))
         self.api_key = api_key or os.getenv("PATENTSVIEW_API_KEY", "")
 
     def search(self, query: PatentSearchQuery) -> AdapterResponse:
@@ -66,5 +66,6 @@ class PatentsViewAdapter(SearchAdapter):
                                    search_url=search_url,
                                    metadata={"total_hits": payload.get("total_hits")})
         except Exception as exc:
-            return AdapterResponse(self.provider, "error", elapsed_seconds=time.monotonic() - started,
+            status = "timeout" if "timeout" in str(exc).casefold() else "error"
+            return AdapterResponse(self.provider, status, elapsed_seconds=time.monotonic() - started,
                                    error=str(exc), search_url=search_url)

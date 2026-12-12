@@ -1,10 +1,4 @@
-"""CNIPA public patent-search portal adapter.
-
-The portal is a JavaScript-driven public search application rather than a
-stable documented anonymous JSON API. This adapter captures server-rendered
-patent links when available and otherwise returns a portal-only status and
-the exact search URL for browser-assisted continuation.
-"""
+"""CNIPA public patent-search portal adapter with honest access-state reporting."""
 
 from __future__ import annotations
 
@@ -20,9 +14,9 @@ class CNIPAAdapter(SearchAdapter):
     provider = "CNIPA"
     home_url = "https://pss-system.cponline.cnipa.gov.cn/conventionalSearch"
 
-    def __init__(self, transport: HttpTransport | None = None, timeout: float = 8.0):
+    def __init__(self, transport: HttpTransport | None = None, timeout: float | None = None):
         self.transport = transport or HttpTransport()
-        self.timeout = timeout
+        self.timeout = max(0.5, float(timeout if timeout is not None else getattr(self.transport, "timeout", 8.0)))
 
     def search(self, query: PatentSearchQuery) -> AdapterResponse:
         started = time.monotonic()
@@ -34,20 +28,42 @@ class CNIPAAdapter(SearchAdapter):
             params["cpc"] = " OR ".join(query.cpc)
         url = self.home_url + "?" + urlencode(params)
         try:
-            response = self.transport.get(url, headers={"User-Agent": "To-patent/0.2"}, timeout=self.timeout)
+            response = self.transport.get(
+                url, headers={"User-Agent": "To-patent/0.3"}, timeout=self.timeout,
+            )
+            if response.status == 412:
+                return AdapterResponse(
+                    self.provider, "portal_only",
+                    elapsed_seconds=time.monotonic() - started,
+                    error="CNIPA PSS returned HTTP 412; attach to a logged-in local browser session.",
+                    search_url=url,
+                    metadata={"http_status": 412, "authentication_required": True},
+                )
+            login_markers = ("统一身份认证", "请先登录", "用户登录", "登录后访问")
+            if any(marker in (response.body or "") for marker in login_markers):
+                return AdapterResponse(
+                    self.provider, "portal_only",
+                    elapsed_seconds=time.monotonic() - started,
+                    error="CNIPA PSS returned a login/identity page; browser session required.",
+                    search_url=url,
+                    metadata={"http_status": response.status, "authentication_required": True},
+                )
             records = records_from_patent_html(
-                response.body, provider=self.provider, base_url=response.url, jurisdiction="CN"
+                response.body or "", provider=self.provider, base_url=response.url, jurisdiction="CN",
             )[:query.max_results]
             return AdapterResponse(
-                provider=self.provider,
-                status="ok" if records else "portal_only",
+                self.provider,
+                "ok" if records else "portal_only",
                 records=records,
                 elapsed_seconds=time.monotonic() - started,
                 search_url=url,
-                error="" if records else "Public portal loaded but no server-rendered patent records were exposed; browser/session search may be required.",
+                error="" if records else "Public portal exposed no server-rendered records; use --browser-search with a logged-in session.",
+                metadata={"http_status": response.status},
             )
         except Exception as exc:
+            message = str(exc)
+            status = "timeout" if "timeout" in message.casefold() else "unavailable"
             return AdapterResponse(
-                self.provider, "unavailable", elapsed_seconds=time.monotonic() - started,
-                error=str(exc), search_url=url,
+                self.provider, status, elapsed_seconds=time.monotonic() - started,
+                error=message, search_url=url,
             )

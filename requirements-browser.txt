@@ -1,0 +1,2 @@
+# Optional alias for browser portal search dependencies.
+-r requirements.txt

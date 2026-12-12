@@ -18,10 +18,10 @@ class EPOOPSAdapter(SearchAdapter):
     home_url = "https://worldwide.espacenet.com/"
     api_root = "https://ops.epo.org/3.2/rest-services"
 
-    def __init__(self, transport: HttpTransport | None = None, timeout: float = 9.0,
+    def __init__(self, transport: HttpTransport | None = None, timeout: float | None = None,
                  consumer_key: str | None = None, consumer_secret: str | None = None):
         self.transport = transport or HttpTransport()
-        self.timeout = timeout
+        self.timeout = max(0.5, float(timeout if timeout is not None else getattr(self.transport, "timeout", 9)))
         self.consumer_key = consumer_key or os.getenv("EPO_OPS_KEY", "")
         self.consumer_secret = consumer_secret or os.getenv("EPO_OPS_SECRET", "")
 
@@ -117,5 +117,6 @@ class EPOOPSAdapter(SearchAdapter):
             return AdapterResponse(self.provider, "ok" if records else "no_results",
                                    records, time.monotonic() - started, search_url=search_url)
         except Exception as exc:
-            return AdapterResponse(self.provider, "error", elapsed_seconds=time.monotonic() - started,
+            status = "timeout" if "timeout" in str(exc).casefold() else "error"
+            return AdapterResponse(self.provider, status, elapsed_seconds=time.monotonic() - started,
                                    error=str(exc), search_url=search_url)

@@ -14,9 +14,9 @@ class WIPOPatentscopeAdapter(SearchAdapter):
     provider = "WIPO PATENTSCOPE"
     home_url = "https://patentscope.wipo.int/search/en/structuredSearch.jsf"
 
-    def __init__(self, transport: HttpTransport | None = None, timeout: float = 8.0):
+    def __init__(self, transport: HttpTransport | None = None, timeout: float | None = None):
         self.transport = transport or HttpTransport()
-        self.timeout = timeout
+        self.timeout = max(0.5, float(timeout if timeout is not None else getattr(self.transport, "timeout", 8)))
 
     def search(self, query: PatentSearchQuery) -> AdapterResponse:
         started = time.monotonic()
@@ -37,6 +37,6 @@ class WIPOPatentscopeAdapter(SearchAdapter):
                 url,
             )
         except Exception as exc:
-            return AdapterResponse(self.provider, "unavailable",
+            return AdapterResponse(self.provider, "timeout" if "timeout" in str(exc).casefold() else "unavailable",
                                    elapsed_seconds=time.monotonic() - started,
                                    error=str(exc), search_url=url)
