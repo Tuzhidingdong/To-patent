@@ -3,11 +3,7 @@ from __future__ import annotations
 from pathlib import Path
 
 from pypdf import PdfWriter
-from pypdf.generic import (
-    DecodedStreamObject,
-    DictionaryObject,
-    NameObject,
-)
+from pypdf.generic import DecodedStreamObject, DictionaryObject, NameObject
 
 from modules.drafting.planner import create_plan_from_files
 from modules.drafting.writer import build_draft, write_five_books
@@ -33,7 +29,6 @@ class StubAuditor:
 
 
 def _write_minimal_text_pdf(path: Path) -> None:
-    """Create a small searchable PDF fixture using a built-in Helvetica font."""
     writer = PdfWriter()
     page = writer.add_blank_page(width=612, height=792)
 
