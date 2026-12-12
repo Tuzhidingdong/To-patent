@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
+from dataclasses import asdict, is_dataclass
 from datetime import datetime, timezone
 from enum import Enum
-from typing import Optional
+from typing import Any, Optional, TypeVar
 
 from pydantic import BaseModel, ConfigDict, Field, HttpUrl, model_validator
 
@@ -17,6 +19,36 @@ class ContractModel(BaseModel):
     """Base class for strict, JSON-serializable cross-module contracts."""
 
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True, validate_assignment=True)
+
+
+
+
+ContractT = TypeVar("ContractT", bound="ContractModel")
+
+
+def to_core_contract(value: Any, contract_type: type[ContractT]) -> ContractT:
+    """Normalize a module object and validate it against a canonical core schema."""
+    if isinstance(value, contract_type):
+        return value
+    if isinstance(value, Mapping):
+        payload = dict(value)
+    elif isinstance(value, BaseModel):
+        payload = value.model_dump(mode="python")
+    elif is_dataclass(value) and not isinstance(value, type):
+        payload = asdict(value)
+    elif callable(getattr(value, "to_dict", None)):
+        payload = value.to_dict()
+    else:
+        raise TypeError(
+            f"Cannot convert {type(value).__name__} to {contract_type.__name__}: "
+            "expected a mapping, dataclass, Pydantic model, or to_dict() object."
+        )
+    if not isinstance(payload, Mapping):
+        raise TypeError("Core contract payload must be a mapping.")
+    nested = payload.get("core_contract")
+    if isinstance(nested, Mapping):
+        payload = dict(nested)
+    return contract_type.model_validate(dict(payload))
 
 
 class EvidenceRelation(str, Enum):
@@ -41,10 +73,20 @@ class EvidenceMapping(ContractModel):
     notes: Optional[str] = None
 
 
+class EvidenceSource(ContractModel):
+    """Source document metadata without implying an unverified page anchor."""
+
+    source_id: str = Field(min_length=1)
+    source_name: str = Field(min_length=1)
+    document_type: str = Field(default="unknown", min_length=1)
+    sha256: Optional[str] = Field(default=None, pattern=r"^[0-9a-fA-F]{64}$")
+
+
 class EvidenceLedger(ContractModel):
-    """Bidirectional traceability between paper anchors and patent features."""
+    """Bidirectional traceability between source documents and patent features."""
 
     case_id: Optional[str] = None
+    source_documents: list[EvidenceSource] = Field(default_factory=list)
     mappings: list[EvidenceMapping] = Field(default_factory=list)
     created_at: datetime = Field(default_factory=_utc_now)
     updated_at: datetime = Field(default_factory=_utc_now)
@@ -54,11 +96,11 @@ class PriorArtRecord(ContractModel):
     """One global prior-art hit used for feature-level comparison."""
 
     publication_number: str = Field(min_length=1, description="Publication number, e.g. WO2024...")
-    jurisdiction: str = Field(min_length=2, max_length=3, description="ISO country/region code")
+    jurisdiction: Optional[str] = Field(default=None, min_length=2, max_length=3, description="ISO country/region code when known")
     title: str = Field(min_length=1)
     abstract: str = ""
     claims: list[str] = Field(default_factory=list, description="Relevant claims or claim excerpts")
-    similarity: float = Field(ge=0.0, le=1.0, description="Normalized similarity in [0, 1]")
+    similarity: Optional[float] = Field(default=None, ge=0.0, le=1.0, description="Normalized similarity in [0, 1], null when unknown")
     conflict_features: list[str] = Field(default_factory=list)
     publication_date: Optional[datetime] = None
     source_url: Optional[HttpUrl] = None
