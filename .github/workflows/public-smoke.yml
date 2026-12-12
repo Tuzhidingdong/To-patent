@@ -2,6 +2,10 @@ name: public-patent-search-smoke
 
 on:
   workflow_dispatch:
+  push:
+    branches: ["feat/global-search-and-examiner"]
+    paths:
+      - ".github/workflows/public-smoke.yml"
 
 jobs:
   smoke:
