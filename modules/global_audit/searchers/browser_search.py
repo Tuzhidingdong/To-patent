@@ -9,6 +9,7 @@ from __future__ import annotations
 import os
 import re
 import time
+import threading
 from contextlib import suppress
 from dataclasses import asdict, dataclass
 from typing import Any, Mapping, Sequence
@@ -358,6 +359,7 @@ class BrowserPatentSearcher:
             self.config = config
         else:
             self.config = BrowserSearchConfig(**dict(config))
+        self._profile_lock = threading.Lock()
 
     def _search_one(self, provider: str, query: str, limit: int) -> BrowserSearchOutcome:
         try:
@@ -482,7 +484,14 @@ class BrowserPatentSearcher:
             return BrowserSearchOutcome(normalized, "unavailable", detail="Unsupported provider.")
         if not query.strip():
             return BrowserSearchOutcome(normalized, "unavailable", detail="A non-empty query is required.")
-        return self._search_one(normalized, query.strip(), max(1, min(int(limit), 100)))
+        bounded_limit = max(1, min(int(limit), 100))
+        if self.config.user_data_dir and not self.config.cdp_url:
+            # One Chromium process owns a profile directory at a time. Search
+            # providers are concurrent in SearchCoordinator, so serialize
+            # persistent-profile launches while leaving CDP/headless parallel.
+            with self._profile_lock:
+                return self._search_one(normalized, query.strip(), bounded_limit)
+        return self._search_one(normalized, query.strip(), bounded_limit)
 
     def search_all(
         self, query: str, limit: int = 20, providers: Sequence[str] = PROVIDERS,
