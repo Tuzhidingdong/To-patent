@@ -39,7 +39,7 @@ class CNIPASubmitWorkflow:
     ):
         self.page = page
         self.config = config
-        self.selectors_path = Path(selectors_path)
+        self.selectors_path = Path(selectors_path).expanduser()
         self.state_path = Path(state_path)
         self.work_dir = Path(work_dir)
         self.work_dir.mkdir(parents=True, exist_ok=True)
@@ -481,10 +481,12 @@ class CNIPASubmitWorkflow:
             try:
                 checkbox.check(force=True)
             except Exception:
-                label = checkbox.locator("xpath=ancestor::label[1]")
-                if label.count() == 0:
-                    label = checkbox.locator("xpath=..")
-                label.click()
+                pass
+        if not checkbox.is_checked():
+            label = checkbox.locator("xpath=ancestor::label[1]")
+            if label.count() == 0:
+                label = checkbox.locator("xpath=..")
+            label.click()
         if not checkbox.is_checked():
             raise RuntimeError("Fee-reduction checkbox did not become checked.")
         self.state.mark_step("fee_reduction_selected", self.state_path)
