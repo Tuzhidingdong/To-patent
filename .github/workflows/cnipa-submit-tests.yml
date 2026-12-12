@@ -24,6 +24,7 @@ jobs:
         with:
           python-version: "3.11"
           cache: pip
+          cache-dependency-path: requirements-cnipa-submit.txt
       - run: python -m pip install -r requirements-cnipa-submit.txt
       - run: python -m playwright install --with-deps chromium
       - run: python -m pytest
