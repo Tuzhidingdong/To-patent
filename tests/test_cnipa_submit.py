@@ -269,7 +269,7 @@ def test_modal_entry_saves_each_applicant_and_inventor_and_selects_dropdown(page
     assert page.locator("#fee-reduction").is_checked()
 
 
-def test_five_document_zip_requires_xml_and_rejects_docx_only(tmp_path):
+def test_five_document_zip_requires_xml_and_rejects_docx_only(tmp_path, monkeypatch):
     from modules.cnipa_submit import config as config_module
 
     _, config_path = make_case(tmp_path, mode="zip_upload", fee_reduction=False)
@@ -283,7 +283,16 @@ def test_five_document_zip_requires_xml_and_rejects_docx_only(tmp_path):
     with pytest.raises(ValueError, match="国知局 ZIP 仅接受官方 Word 转 XML 工具生成的 XML 压缩包"):
         load_submission_config(config_path)
 
-    assert config_module.MAX_FIVE_DOC_ZIP_BYTES == 200 * 1024 * 1024
+    xml_archive = tmp_path / "valid-xml.zip"
+    with zipfile.ZipFile(xml_archive, "w") as archive:
+        archive.writestr("claims.xml", "<claims/>")
+    config["five_doc_zip"] = str(xml_archive)
+    config_path.write_text(json.dumps(config), encoding="utf-8")
+    monkeypatch.setattr(config_module, "MAX_FIVE_DOC_ZIP_BYTES", 1)
+    with pytest.raises(ValueError, match="200 MB five-document ZIP limit"):
+        load_submission_config(config_path)
+
+    assert config_module.MAX_FIVE_DOC_ZIP_BYTES == 1
     assert config_module.MAX_DRAWING_BATCH_BYTES == 30 * 1024 * 1024
 
 
