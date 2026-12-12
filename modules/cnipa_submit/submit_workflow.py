@@ -119,19 +119,30 @@ class CNIPASubmitWorkflow:
             if isinstance(nested, dict):
                 normalized = {**normalized, **nested}
         aliases = {
-            "applicant_fields": ("applicantFields", "applicant"),
-            "inventor_fields": ("inventorFields", "inventor"),
-            "contact_fields": ("contactFields", "contact"),
+            "applicant_fields": ("applicantFields", "applicant", "applicantInfo"),
+            "inventor_fields": ("inventorFields", "inventor", "inventorInfo"),
+            "contact_fields": ("contactFields", "contact", "contactInfo"),
         }
-        for canonical, keys in aliases.items():
-            if canonical not in normalized:
-                for alias in keys:
-                    candidate = normalized.get(alias)
-                    if isinstance(candidate, dict):
-                        normalized[canonical] = candidate.get("fields", candidate)
-                        break
         if "application" not in normalized and isinstance(normalized.get("apply"), dict):
             normalized["application"] = normalized["apply"]
+        application = normalized.get("application")
+        if isinstance(application, dict):
+            application = dict(application)
+            if "modal_forms" not in application and isinstance(application.get("modalForms"), dict):
+                application["modal_forms"] = application["modalForms"]
+            normalized["application"] = application
+        for canonical, keys in aliases.items():
+            if canonical in normalized:
+                continue
+            for alias in keys:
+                candidate = normalized.get(alias)
+                if isinstance(candidate, dict):
+                    if isinstance(candidate.get("fields"), dict):
+                        normalized[f"_{canonical.removesuffix('_fields')}_config"] = candidate
+                        normalized[canonical] = candidate["fields"]
+                    else:
+                        normalized[canonical] = candidate
+                    break
         return normalized
 
     def _profile_value(self, *paths: str, default: Any = None) -> Any:
@@ -234,7 +245,13 @@ class CNIPASubmitWorkflow:
             f"{group_name}.modal",
         )
         spec = self._profile_value(*candidates)
-        group_settings = self._profile_value(group_name, default={})
+        group_settings = self._profile_value(
+            group_name, f"_{modal_name}_config", default={}
+        )
+        if not isinstance(spec, dict) and isinstance(group_settings, dict):
+            nested_modal = group_settings.get("modal")
+            if isinstance(nested_modal, dict):
+                spec = nested_modal
         application = self.selectors.get("application", {})
         mode = None
         if isinstance(spec, dict):
@@ -244,7 +261,11 @@ class CNIPASubmitWorkflow:
             if spec.get("enabled") is True and not mode:
                 mode = "modal"
         if not mode and isinstance(group_settings, dict):
-            mode = group_settings.get("mode") or group_settings.get("entry_mode")
+            mode = (
+                group_settings.get("mode")
+                or group_settings.get("entry_mode")
+                or group_settings.get("input_mode")
+            )
         if not mode and isinstance(application, dict):
             modes = application.get("entry_modes", {})
             if isinstance(modes, dict):
@@ -262,7 +283,14 @@ class CNIPASubmitWorkflow:
         self, group_name: str, field_name: str, field_spec: Any
     ) -> list[str]:
         if isinstance(field_spec, dict):
-            labels = field_spec.get("labels") or field_spec.get("label")
+            labels = (
+                field_spec.get("labels")
+                or field_spec.get("label")
+                or field_spec.get("label_text")
+                or field_spec.get("field_label")
+            )
+            if isinstance(labels, dict):
+                labels = labels.get("text") or labels.get("value")
             if isinstance(labels, str):
                 return [labels]
             if isinstance(labels, list):
@@ -285,6 +313,22 @@ class CNIPASubmitWorkflow:
             },
         }
         return list(defaults.get(group_name, {}).get(field_name, []))
+
+    def _choose_dropdown_option(
+        self, select_control: Any, value: Any, group_name: str, field_name: str
+    ) -> None:
+        select_control.first.click()
+        options = self.page.locator(".el-select-dropdown__item")
+        expected = self._normalize_label(str(value))
+        for index in range(options.count()):
+            option = options.nth(index)
+            if option.is_visible() and self._normalize_label(option.inner_text()) == expected:
+                option.click()
+                return
+        raise RuntimeError(
+            f"Visible ElementUI dropdown has no option matching {value!r} "
+            f"for {group_name}.{field_name}."
+        )
 
     def _fill_labeled_dialog_field(
         self, form: Any, group_name: str, field_name: str, field_spec: Any, value: Any
@@ -309,11 +353,25 @@ class CNIPASubmitWorkflow:
             css = field_spec.get("selector") or field_spec.get("css") or field_spec.get("locator")
         if matched_row is None and css:
             control = form.locator(css).first
-            control.wait_for(state="visible", timeout=self.timeout_ms)
-            if control.evaluate("(el) => !!el.closest('.el-select.cs-select')"):
-                control.click()
+            if isinstance(field_spec, dict) and field_spec.get("type") == "select":
+                select_control = form.locator(css).first
+                if not select_control.evaluate("(el) => el.matches('.el-select, .el-select.cs-select')"):
+                    select_control = control.locator(
+                        "xpath=ancestor-or-self::*[contains(concat(' ', normalize-space(@class), ' '), ' el-select ')][1]"
+                    )
+                self._choose_dropdown_option(select_control, value, group_name, field_name)
             else:
-                control.fill(str(value))
+                control.wait_for(state="visible", timeout=self.timeout_ms)
+                select_root = control.evaluate(
+                    "(el) => el.closest('.el-select.cs-select') || el.closest('.el-select')"
+                )
+                if select_root:
+                    select_control = control.locator(
+                        "xpath=ancestor-or-self::*[contains(concat(' ', normalize-space(@class), ' '), ' el-select ')][1]"
+                    )
+                    self._choose_dropdown_option(select_control, value, group_name, field_name)
+                else:
+                    control.fill(str(value))
             return
         if matched_row is None:
             raise KeyError(
@@ -328,17 +386,7 @@ class CNIPASubmitWorkflow:
                 select_control = matched_row.locator(".el-select")
             if select_control.count() == 0:
                 raise RuntimeError(f"Expected ElementUI select for {group_name}.{field_name}.")
-            select_control.first.click()
-            options = self.page.locator(".el-select-dropdown__item")
-            for index in range(options.count()):
-                option = options.nth(index)
-                if option.is_visible() and self._normalize_label(option.inner_text()) == self._normalize_label(str(value)):
-                    option.click()
-                    return
-            raise RuntimeError(
-                f"Visible ElementUI dropdown has no option matching {value!r} "
-                f"for {group_name}.{field_name}."
-            )
+            self._choose_dropdown_option(select_control, value, group_name, field_name)
 
         control = matched_row.locator(
             "input.el-input__inner, textarea.el-textarea__inner, input:not([type='hidden']), textarea"
