@@ -19,17 +19,19 @@
       "id_number": "请在本地填写"
     }
   ],
-  "five_documents": {
-    "request": "files/request.docx",
-    "description": "files/description.docx",
-    "claims": "files/claims.docx",
-    "abstract": "files/abstract.docx",
-    "abstract_drawing": "files/abstract_drawing.docx"
+  "fee_reduction": false,
+  "five_doc_mode": "ckeditor",
+  "ckeditor_content": {
+    "claims": "<ol><li>请填入权利要求正文</li></ol>",
+    "description": "<p>请填入说明书正文，段落编号应由起草模块生成。</p>",
+    "drawings": "<p>图1：请替换为附图说明。</p>",
+    "abstract": "<p>请填入说明书摘要。</p>"
   },
+  "abstract_figure_number": 1,
   "drawings": [
     {
       "key": "figure_1",
-      "path": "files/figure_1.png",
+      "path": "files/figure_1.jpg",
       "black_and_white": true
     }
   ]

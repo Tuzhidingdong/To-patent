@@ -1,25 +1,25 @@
-"""Hard validation rules for patent five-book DOCX deliverables."""
+"""Hard validation rules for patent books and CNIPA drawing assets."""
 from __future__ import annotations
-
 import re
 import zipfile
 from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Mapping, Sequence
-
 from lxml import etree
 
 W_NS = "http://schemas.openxmlformats.org/wordprocessingml/2006/main"
 M_NS = "http://schemas.openxmlformats.org/officeDocument/2006/math"
 NS = {"w": W_NS, "m": M_NS}
-
+MAX_DRAWING_WIDTH = 1948
+MAX_DRAWING_HEIGHT = 2893
+MAX_DRAWING_BATCH_BYTES = 30 * 1024 * 1024
+DRAWING_FORMATS = {".png", ".jpg", ".jpeg", ".tif", ".tiff"}
 
 @dataclass(frozen=True)
 class ValidationIssue:
     code: str
     message: str
     path: str = ""
-
 
 @dataclass
 class ValidationReport:
@@ -73,32 +73,31 @@ def validate_paragraph_numbering(paragraphs: Sequence[str]) -> list[ValidationIs
     for index, text in enumerate((item for item in paragraphs if item.strip()), start=1):
         match = re.match(r"^\s*\[(\d{4})\]", text)
         if not match:
-            issues.append(
-                ValidationIssue(
-                    "PARAGRAPH_NUMBER_MISSING",
-                    f"Non-empty description paragraph {index} has no [0001] style number.",
-                )
-            )
+            issues.append(ValidationIssue(
+                "PARAGRAPH_NUMBER_MISSING",
+                f"Non-empty description paragraph {index} has no [0001] style number.",
+            ))
             continue
         actual = int(match.group(1))
         if actual != expected:
-            issues.append(
-                ValidationIssue(
-                    "PARAGRAPH_NUMBER_SEQUENCE",
-                    f"Expected [{expected:04d}] but found [{actual:04d}].",
-                )
-            )
+            issues.append(ValidationIssue(
+                "PARAGRAPH_NUMBER_SEQUENCE",
+                f"Expected [{expected:04d}] but found [{actual:04d}].",
+            ))
         expected = actual + 1
     return issues
 
 
 def count_omml_formulas(path: str | Path) -> int:
-    root = _read_document_xml(Path(path))
-    return len(root.xpath(".//m:oMath", namespaces=NS))
+    return len(_read_document_xml(Path(path)).xpath(".//m:oMath", namespaces=NS))
 
 
 def _check_drawing(path: Path) -> list[ValidationIssue]:
     issues: list[ValidationIssue] = []
+    if path.suffix.lower() not in DRAWING_FORMATS:
+        return [ValidationIssue("DRAWING_FORMAT", f"Unsupported drawing format {path.suffix!r}.", str(path))]
+    if not path.is_file():
+        return [ValidationIssue("DRAWING_MISSING", "Drawing file does not exist.", str(path))]
     try:
         from PIL import Image
         with Image.open(path) as image:
@@ -107,18 +106,43 @@ def _check_drawing(path: Path) -> list[ValidationIssue]:
             y_dpi = float(dpi[1]) if dpi and len(dpi) > 1 else x_dpi
             if x_dpi < 299 or y_dpi < 299:
                 issues.append(ValidationIssue("DRAWING_DPI", f"Expected 300 DPI; found {dpi}.", str(path)))
+            width, height = image.size
+            if width > MAX_DRAWING_WIDTH or height > MAX_DRAWING_HEIGHT:
+                issues.append(ValidationIssue(
+                    "DRAWING_DIMENSIONS",
+                    f"Drawing is {width}x{height}px; maximum is {MAX_DRAWING_WIDTH}x{MAX_DRAWING_HEIGHT}px.",
+                    str(path),
+                ))
             if image.mode not in {"1", "L"}:
-                issues.append(
-                    ValidationIssue(
-                        "DRAWING_COLOR_MODE",
-                        f"Expected monochrome/greyscale line art; found mode {image.mode}.",
-                        str(path),
-                    )
-                )
+                issues.append(ValidationIssue(
+                    "DRAWING_COLOR_MODE",
+                    f"Expected monochrome/grayscale line art; found mode {image.mode}.",
+                    str(path),
+                ))
     except ImportError:
         issues.append(ValidationIssue("PILLOW_MISSING", "Pillow is required to validate drawing DPI.", str(path)))
     except Exception as exc:
         issues.append(ValidationIssue("DRAWING_READ_ERROR", str(exc), str(path)))
+    return issues
+
+
+def validate_drawing_batch(
+    figure_paths: Sequence[str | Path],
+    max_batch_bytes: int = MAX_DRAWING_BATCH_BYTES,
+) -> list[ValidationIssue]:
+    paths = [Path(path) for path in figure_paths]
+    issues: list[ValidationIssue] = []
+    total = 0
+    for path in paths:
+        if path.is_file() and path.suffix.lower() != ".png":
+            # PNG is a review-only preview; only uploadable JPG/TIF assets count toward the portal batch cap.
+            total += path.stat().st_size
+        issues.extend(_check_drawing(path))
+    if total > max_batch_bytes:
+        issues.append(ValidationIssue(
+            "DRAWING_BATCH_TOO_LARGE",
+            f"Drawing batch is {total} bytes; maximum is {max_batch_bytes} bytes.",
+        ))
     return issues
 
 
@@ -130,12 +154,12 @@ def validate_five_books(
     figure_labels: Sequence[str],
     figure_paths: Sequence[str | Path],
     expected_formula_count: int = 0,
+    max_drawing_batch_bytes: int = MAX_DRAWING_BATCH_BYTES,
 ) -> ValidationReport:
     required = {"claims", "description", "abstract", "drawings", "abstract_drawing"}
     issues: list[ValidationIssue] = []
     for key in sorted(required - set(files)):
         issues.append(ValidationIssue("FIVE_BOOK_MISSING", f"Missing deliverable: {key}."))
-
     for key in sorted(required & set(files)):
         path = Path(files[key])
         if not path.is_file():
@@ -150,12 +174,10 @@ def validate_five_books(
 
     abstract_count = count_abstract_characters(abstract_text)
     if abstract_count > 300:
-        issues.append(
-            ValidationIssue(
-                "ABSTRACT_TOO_LONG",
-                f"Abstract has {abstract_count} non-whitespace characters; maximum is 300.",
-            )
-        )
+        issues.append(ValidationIssue(
+            "ABSTRACT_TOO_LONG",
+            f"Abstract has {abstract_count} non-whitespace characters; maximum is 300.",
+        ))
 
     desc_path = Path(description_docx)
     if desc_path.is_file():
@@ -168,13 +190,11 @@ def validate_five_books(
             issues.extend(validate_paragraph_numbering(body_paragraphs))
             formula_count = count_omml_formulas(desc_path)
             if formula_count < expected_formula_count:
-                issues.append(
-                    ValidationIssue(
-                        "OMML_FORMULA_MISSING",
-                        f"Expected at least {expected_formula_count} native OMML formulas; found {formula_count}.",
-                        str(desc_path),
-                    )
-                )
+                issues.append(ValidationIssue(
+                    "OMML_FORMULA_MISSING",
+                    f"Expected at least {expected_formula_count} native OMML formulas; found {formula_count}.",
+                    str(desc_path),
+                ))
             actual_references = {
                 f"图{number}"
                 for number in re.findall(r"图\s*(\d+)", " ".join(text for text, _ in records))
@@ -182,24 +202,18 @@ def validate_five_books(
             labels = set(figure_labels)
             for reference in actual_references:
                 if reference not in labels:
-                    issues.append(
-                        ValidationIssue(
-                            "FIGURE_REFERENCE_MISMATCH",
-                            f"Description references {reference}, but no corresponding drawing is present.",
-                        )
-                    )
+                    issues.append(ValidationIssue(
+                        "FIGURE_REFERENCE_MISMATCH",
+                        f"Description references {reference}, but no corresponding drawing is present.",
+                    ))
             for expected_reference in figure_references:
                 if expected_reference not in actual_references:
-                    issues.append(
-                        ValidationIssue(
-                            "FIGURE_REFERENCE_MISSING",
-                            f"Expected description reference {expected_reference} was not found.",
-                        )
-                    )
+                    issues.append(ValidationIssue(
+                        "FIGURE_REFERENCE_MISSING",
+                        f"Expected description reference {expected_reference} was not found.",
+                    ))
         except Exception as exc:
             issues.append(ValidationIssue("DESCRIPTION_READ_ERROR", str(exc), str(desc_path)))
 
-    for path in figure_paths:
-        issues.extend(_check_drawing(Path(path)))
-
+    issues.extend(validate_drawing_batch(figure_paths, max_batch_bytes=max_drawing_batch_bytes))
     return ValidationReport(valid=not issues, abstract_character_count=abstract_count, issues=issues)

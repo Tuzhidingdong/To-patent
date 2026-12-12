@@ -1,58 +1,32 @@
-# CNIPA browser submit
+# CNIPA submit workflow
 
-此模块通过 Playwright 自动填报国家知识产权局专利业务办理系统，并将申请保存为草稿。它不尝试绕过登录、人脸、短信、滑块、电子签名或数字证书验证，也不提供无人值守正式提交/缴费路径。
+该模块通过 Playwright 填写国知局申请表并保存草稿。它不绕过登录、实名认证、人脸/短信/滑块验证、电子签名/UKey，也不点击正式提交或缴费。
 
-## 安全行为
+## 两种五书模式
 
-- 默认是 dry-run：自动填写、上传、触发页面自带格式预检、保存草稿并截图，然后停止。
-- 登录实名认证/人脸/短信/滑块、费减资格与签章材料、电子签名/UKey、最终正式提交与缴费均为强制人工接管点。
-- 每个人工接管点都会保存截图、写入断点状态并在终端提示；人工完成后按回车继续。
-- 程序不会定位或点击最终正式提交/缴费按钮。即使传入 \`--live\`，最终操作也必须由申请人本人完成。
-- 身份证件、统一社会信用代码、申请文件及浏览器用户数据目录仅保存在本地。不要把真实申请信息、浏览器配置目录或状态文件提交到 Git。
+配置项 \`five_doc_mode\`：
 
-## 安装
+- \`ckeditor\`：\`ckeditor_content\` 提供 \`claims\`、\`description\`、\`drawings\`、\`abstract\` 四个结构化 HTML 片段；工作流依次切换 \`#tab-Claims\`、\`#tab-Description\`、\`#tab-Drawings\`、\`#tab-Abstract\`，将内容注入可见的 \`.ck-content.editor1\`。
+- \`zip_upload\`：\`five_doc_zip\` 指向预先打包的 .zip，工作流通过 \`input.el-upload__input[accept=".zip"]\` 上传。
 
-建议 Python 3.10+。
+摘要附图图号通过 \`abstract_figure_number\` 写入摘要附图折叠卡片，不需要单独的 \`abstract_drawing.docx\`。若配置了附图，则必须给出正整数图号。
+
+## DOM profile
+
+\`selectors/cnipa_selectors.json\` 是 CI 模拟页面规则；\`selectors/cnipa_real_selectors.json\` 保存本次任务明确提供的真实 DOM 锚点。真实 profile 中尚未提供的申请人/发明人字段、费减复选框及图号输入框 CSS 以空映射标记，生产运行会失败关闭，不能把模拟选择器误当成实测生产规则。将 Exec-Agent-B 原始完整 JSON 补齐后，再将 \`_production_ready\` 设为 true。
+
+目前已锁定的 DOM 锚点包括五个 \`.collapse-card.*\` 卡片、四个 CKEditor 页签、\`.ck-content.editor1\`、ZIP input、保存容器/确认弹窗及两类预览错误节点。
+
+## 顺序与保存校验
+
+申请人列表全部新增并填写后，才允许勾选费减；流程状态机也会阻止在 \`applicants_filled\` 前勾选。预览阶段收集 \`.el-message.el-message--error\` 和 \`.el-form-item__error\`；发现错误时阻止保存。保存从 \`div.fmzlqqs-btn\` 中点击“保 存”，弹窗默认选择“保存不刷新”，随后确认。预览和保存不是旧版独立预检按钮。
+
+## 安装与测试
 
 \`\`\`powershell
-python -m pip install -r requirements-cnipa-submit.txt
+python -m pip install -r requirements.txt -r requirements.txt
 python -m playwright install chromium
+python -m pytest tests/test_cnipa_submit.py
 \`\`\`
 
-使用持久化 Edge 用户数据目录（首次运行时可由本人正常登录）：
-
-\`\`\`powershell
-python -m modules.cnipa_submit --config examples/cnipa_submission.example.json --user-data-dir "$env:LOCALAPPDATA\\CNIPA\\PlaywrightProfile" --browser-channel msedge
-\`\`\`
-
-连接已经由用户本人启动并登录的 Chrome/Edge（需要浏览器以远程调试模式启动）：
-
-\`\`\`powershell
-python -m modules.cnipa_submit --config path\\to\\submission.json --cdp-endpoint http://127.0.0.1:9222
-\`\`\`
-
-默认状态文件和截图写入 \`artifacts/cnipa_submit/\`。重启时使用相同配置、浏览器会话和 state 文件即可断点续跑。若重启后页面不在当前申请表单，先在门户中打开对应草稿，再运行恢复。
-
-## 配置
-
-复制示例 JSON 到本地并填写申请信息。五个文档键固定为 request、description、claims、abstract、abstract_drawing；每项必须指向存在的 .docx 文件。附图使用 png/jpg/tif/bmp/pdf 等文件，且每项必须显式声明 \`black_and_white: true\`。该标记是使用者声明，并非图像颜色分析；图纸实际格式与黑白属性仍须由申请人检查并由门户预检。
-
-示例中的单位、人员、号码和文件路径均为占位内容，不代表真实申请数据。配置文件可能含个人信息，应仅保存在本机。
-
-## 选择器适配
-
-全部页面定位统一放在 \`selectors/cnipa_selectors.json\`。随仓库提供的是模拟表单映射，不应视为 CNIPA 生产系统当前 DOM 的保证。线下执行 Agent 检查门户页面后，只需更新该 JSON，不需要修改状态机代码。遇到页面结构变化或未匹配选择器时，程序应失败并保留 state，不应猜测按钮或扩大点击范围。
-
-## 断点与恢复
-
-状态文件以原子替换方式写入，并记录已完成阶段、逐个文件上传进度、预检文本、截图和挂起的 HITL checkpoint。重复执行会跳过已经落盘的步骤。配置文件和 state 文件必须对应同一个 submission_id；不同申请请使用不同 ID/state 路径。
-
-## 模拟表单验收
-
-\`\`\`powershell
-python -m pip install -r requirements-cnipa-submit.txt
-python -m playwright install chromium
-python -m pytest
-\`\`\`
-
-测试使用本地 HTML 模拟页面，不登录真实 CNIPA 系统，不涉及真实申请、签章或缴费。
+测试使用本地 ElementUI + CKEditor 结构模拟页面，不登录真实国知局系统。默认 dry-run 保存草稿；正式提交和缴费始终由申请人本人操作。

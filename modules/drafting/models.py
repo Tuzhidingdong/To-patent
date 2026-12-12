@@ -126,8 +126,9 @@ class FiveBookBundle:
     abstract_drawing: Path
     figure_files: tuple[Path, ...]
     validation_report: Path | None = None
+    submission_drawings: tuple[Path, ...] = ()
 
-    def as_dict(self) -> dict[str, str]:
+    def as_dict(self) -> dict[str, Any]:
         return {
             "claims": str(self.claims),
             "description": str(self.description),
@@ -135,6 +136,7 @@ class FiveBookBundle:
             "drawings": str(self.drawings),
             "abstract_drawing": str(self.abstract_drawing),
             "figure_files": [str(path) for path in self.figure_files],
+            "submission_drawings": [str(path) for path in self.submission_drawings],
             "validation_report": (
                 str(self.validation_report) if self.validation_report else ""
             ),
