@@ -192,6 +192,13 @@ def test_modal_entry_saves_each_applicant_and_inventor_and_selects_dropdown(page
     loaded = load_submission_config(config_path)
 
     selectors = json.loads(SELECTORS.read_text(encoding="utf-8"))
+    selectors["application"]["fee_reduction_checkbox"] = (
+        ".collapse-card.sqr .common-br-cell label.el-checkbox.gs-checkbox "
+        "input.el-checkbox__original"
+    )
+    selectors["application"]["abstract_figure_number"] = (
+        ".collapse-card.zyfy .gs-input.zyft-input input.el-input__inner"
+    )
     selectors["application"]["modal_forms"] = {
         "applicant": {
             "mode": "modal",
