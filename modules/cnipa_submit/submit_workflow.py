@@ -52,6 +52,8 @@ class CNIPASubmitWorkflow:
                 self.state.pending_hitl,
                 "上次运行中断在人工接管点，请先完成页面上的人工操作。",
             )
+        if self.state.has_step("awaiting_human_finalization"):
+            return self._result("awaiting_human_finalization")
 
         self._handle_login_gate()
         self._open_application()
