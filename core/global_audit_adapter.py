@@ -72,7 +72,7 @@ class GlobalAuditRunnerAdapter:
             self.browser_search
             or self.browser_cdp_url is not None
             or self.browser_user_data_dir is not None
-            or self.browser_headed is not None
+            or self.browser_headed is True
         )
         if browser_requested:
             from dataclasses import replace
