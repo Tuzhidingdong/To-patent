@@ -55,3 +55,23 @@ def test_top_level_cli_forwards_browser_search_option():
     assert result.returncode == 0, result.stderr
     assert "--browser-search" in result.stdout
     assert "--browser-cdp-url" in result.stdout
+
+
+
+@pytest.mark.parametrize("mode", ["draft", "revise"])
+def test_draft_and_revise_cli_help_expose_browser_search_options(mode: str):
+    result = subprocess.run(
+        [sys.executable, "to_patent.py", "--mode", mode, "--help"],
+        cwd=ROOT,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert result.returncode == 0, result.stderr
+    for option in (
+        "--browser-search",
+        "--browser-cdp-url",
+        "--browser-user-data-dir",
+        "--browser-headed",
+    ):
+        assert option in result.stdout

@@ -133,6 +133,10 @@ def build_invention_plan(
     search_limit: int = 15,
     max_workers: int = 8,
     allow_offline: bool = False,
+    browser_search: bool | None = None,
+    browser_cdp_url: str | None = None,
+    browser_user_data_dir: str | None = None,
+    browser_headed: bool | None = None,
 ) -> InventionPlan:
     """Build an invention plan and search candidate technical features concurrently."""
     if not sources:
@@ -192,7 +196,12 @@ def build_invention_plan(
 
     if auditor is None:
         try:
-            auditor = load_global_audit_gateway()
+            auditor = load_global_audit_gateway(
+                browser_search=browser_search,
+                browser_cdp_url=browser_cdp_url,
+                browser_user_data_dir=browser_user_data_dir,
+                browser_headed=browser_headed,
+            )
         except AuditIntegrationError:
             if not allow_offline:
                 raise
@@ -313,8 +322,20 @@ def create_plan_from_files(
     output_path: str | Path = "专利撰写规划与避重方案.docx",
     auditor: PatentAuditGateway | None = None,
     allow_offline: bool = False,
+    browser_search: bool | None = None,
+    browser_cdp_url: str | None = None,
+    browser_user_data_dir: str | None = None,
+    browser_headed: bool | None = None,
 ) -> InventionPlan:
     sources = read_source_bundle(paper_path, supporting_paths)
-    plan = build_invention_plan(sources, auditor=auditor, allow_offline=allow_offline)
+    plan = build_invention_plan(
+        sources,
+        auditor=auditor,
+        allow_offline=allow_offline,
+        browser_search=browser_search,
+        browser_cdp_url=browser_cdp_url,
+        browser_user_data_dir=browser_user_data_dir,
+        browser_headed=browser_headed,
+    )
     write_planning_report(plan, output_path)
     return plan

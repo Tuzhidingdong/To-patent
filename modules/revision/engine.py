@@ -37,6 +37,12 @@ def _read_paragraph_texts(path: Path) -> list[str]:
     ]
 
 
+_CLAIMS_HEADING_RE = re.compile(
+    r"^(?:(?:一、|二、)\s*)?权利要求书?$|^claims?$",
+    re.IGNORECASE,
+)
+
+
 def _extract_claims(paragraphs: Sequence[str]) -> list[str]:
     claims: list[str] = []
     in_claims = False
@@ -44,7 +50,7 @@ def _extract_claims(paragraphs: Sequence[str]) -> list[str]:
         clean = paragraph.strip()
         if not clean:
             continue
-        if "权利要求" in clean or re.search(r"\bclaims?\b", clean, re.I):
+        if _CLAIMS_HEADING_RE.fullmatch(clean):
             in_claims = True
             continue
         if in_claims and re.match(r"^\s*(?:\d+[.、)]|[（(]?\d+[）)])", clean):
@@ -92,6 +98,10 @@ def revise_docx(
     jurisdictions: Sequence[str] = ("CN", "WO", "US", "EP", "JP", "KR"),
     duplicate_score_threshold: float = 0.95,
     claims_to_review: Sequence[str] | None = None,
+    browser_search: bool | None = None,
+    browser_cdp_url: str | None = None,
+    browser_user_data_dir: str | None = None,
+    browser_headed: bool | None = None,
 ) -> RevisionResult:
     """Revise a patent DOCX, run incremental audit, then publish only if it passes."""
     source = Path(source_path).expanduser().resolve()
@@ -110,7 +120,12 @@ def revise_docx(
 
     try:
         if auditor is None:
-            auditor = load_global_audit_gateway()
+            auditor = load_global_audit_gateway(
+                browser_search=browser_search,
+                browser_cdp_url=browser_cdp_url,
+                browser_user_data_dir=browser_user_data_dir,
+                browser_headed=browser_headed,
+            )
         applied, integrity = apply_docx_xml_edits(source, stage, edits)
         revision_log.edits = applied
         revision_log.package_integrity = integrity.to_dict()

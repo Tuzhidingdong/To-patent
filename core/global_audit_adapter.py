@@ -6,15 +6,48 @@ drafting/revision independent from those implementation details.
 """
 from __future__ import annotations
 
+import os
 import re
 from typing import Any, Mapping, Sequence
 
 from .audit_protocol import AuditIntegrationError, to_mapping
 
 
+def _as_bool(value: Any) -> bool:
+    if isinstance(value, bool):
+        return value
+    return str(value).strip().lower() in {"1", "true", "yes", "on"}
+
+
+def _environment_bool(name: str, default: bool = False) -> bool:
+    value = os.getenv(name)
+    return default if value is None else _as_bool(value)
+
+
 class GlobalAuditRunnerAdapter:
-    def __init__(self, global_audit_module):
+    def __init__(
+        self,
+        global_audit_module,
+        *,
+        browser_search: bool | None = None,
+        browser_cdp_url: str | None = None,
+        browser_user_data_dir: str | None = None,
+        browser_headed: bool | None = None,
+    ):
         self.module = global_audit_module
+        self.browser_search = (
+            _environment_bool("PATENT_SEARCH_BROWSER_SEARCH")
+            if browser_search is None else _as_bool(browser_search)
+        )
+        self.browser_cdp_url = browser_cdp_url or os.getenv("PATENT_SEARCH_CDP_URL") or None
+        self.browser_user_data_dir = (
+            browser_user_data_dir or os.getenv("PATENT_SEARCH_USER_DATA_DIR") or None
+        )
+        if browser_headed is None:
+            env_headed = os.getenv("PATENT_SEARCH_BROWSER_HEADED")
+            self.browser_headed = _as_bool(env_headed) if env_headed is not None else None
+        else:
+            self.browser_headed = _as_bool(browser_headed)
         for name in ("TechnicalProposal", "run_global_audit", "IndependentPatentExaminer"):
             if not hasattr(global_audit_module, name):
                 raise AuditIntegrationError(
@@ -32,9 +65,45 @@ class GlobalAuditRunnerAdapter:
         )
 
     def _run_search(self, query: str, limit: int) -> tuple[list[dict[str, Any]], dict[str, Any]]:
+        audit_kwargs: dict[str, Any] = {
+            "max_results_per_provider": max(1, min(int(limit), 100)),
+        }
+        browser_requested = (
+            self.browser_search
+            or self.browser_cdp_url is not None
+            or self.browser_user_data_dir is not None
+            or self.browser_headed is True
+        )
+        if browser_requested:
+            from dataclasses import replace
+
+            from modules.global_audit.searchers.browser_search import BrowserSearchConfig
+
+            browser_config = BrowserSearchConfig.from_environment()
+            overrides: dict[str, Any] = {}
+            if self.browser_cdp_url is not None:
+                overrides["cdp_url"] = self.browser_cdp_url
+            if self.browser_user_data_dir is not None:
+                overrides["user_data_dir"] = self.browser_user_data_dir
+            if self.browser_headed is not None:
+                overrides["headless"] = not self.browser_headed
+            if overrides:
+                browser_config = replace(browser_config, **overrides)
+
+            adapter_builder = getattr(self.module, "build_default_adapters", None)
+            if not callable(adapter_builder):
+                raise AuditIntegrationError(
+                    "modules.global_audit does not expose build_default_adapters() "
+                    "required for browser search."
+                )
+            audit_kwargs["adapters"] = adapter_builder(
+                browser_search=True,
+                browser_config=browser_config,
+            )
+
         report = self.module.run_global_audit(
             self._build_proposal(query),
-            max_results_per_provider=max(1, min(int(limit), 100)),
+            **audit_kwargs,
         )
         data = to_mapping(report)
         statuses = list(data.get("search_status") or [])
