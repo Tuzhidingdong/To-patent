@@ -10,6 +10,7 @@ from typing import Any
 FIVE_DOC_TABS = ("claims", "description", "drawings", "abstract")
 DRAWING_EXTENSIONS = {".jpg", ".jpeg", ".tif", ".tiff"}
 MAX_DRAWING_BATCH_BYTES = 30 * 1024 * 1024
+MAX_FIVE_DOC_ZIP_BYTES = 200 * 1024 * 1024
 
 
 def _resolve_path(base: Path, value: str | Path) -> Path:
@@ -141,8 +142,18 @@ def load_submission_config(path: str | Path) -> dict[str, Any]:
             raise ValueError(f"five_doc_zip must point to an existing .zip file: {zip_path}")
         if not zipfile.is_zipfile(zip_path):
             raise ValueError(f"five_doc_zip is not a valid ZIP archive: {zip_path}")
-        if zip_path.stat().st_size > MAX_DRAWING_BATCH_BYTES:
-            raise ValueError("five_doc_zip exceeds the 30 MB upload batch limit.")
+        if zip_path.stat().st_size > MAX_FIVE_DOC_ZIP_BYTES:
+            raise ValueError("five_doc_zip exceeds the 200 MB five-document ZIP limit.")
+        with zipfile.ZipFile(zip_path, "r") as archive:
+            xml_members = [
+                name for name in archive.namelist()
+                if not name.endswith("/") and Path(name).suffix.lower() == ".xml"
+            ]
+        if not xml_members:
+            raise ValueError(
+                "国知局 ZIP 仅接受官方 Word 转 XML 工具生成的 XML 压缩包，请改用 "
+                "five_doc_mode=ckeditor 或先转换"
+            )
         config["five_doc_zip"] = str(zip_path)
 
     if config.get("request_docx"):
