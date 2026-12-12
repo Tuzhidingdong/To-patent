@@ -50,6 +50,7 @@ def make_case(tmp_path: Path, mode: str = "ckeditor", fee_reduction: bool = True
         zip_path = tmp_path / "five-docs.zip"
         with zipfile.ZipFile(zip_path, "w") as archive:
             archive.writestr("manifest.json", '{"kind":"test"}')
+            archive.writestr("xml/claims.xml", "<claims/>")
             archive.writestr("readme.txt", "simulation only")
         config["five_doc_zip"] = str(zip_path)
     config_path = tmp_path / "submission.json"
@@ -181,3 +182,106 @@ def test_config_rejects_unknown_five_doc_mode(tmp_path):
     path.write_text(json.dumps(config), encoding="utf-8")
     with pytest.raises(ValueError, match="five_doc_mode"):
         load_submission_config(path)
+
+
+def test_modal_entry_saves_each_applicant_and_inventor_and_selects_dropdown(page, tmp_path):
+    config, config_path = make_case(tmp_path)
+    config["applicants"][0]["applicant_type"] = "企业"
+    config["applicants"][1]["applicant_type"] = "个人"
+    config_path.write_text(json.dumps(config, ensure_ascii=False), encoding="utf-8")
+    loaded = load_submission_config(config_path)
+
+    selectors = json.loads(SELECTORS.read_text(encoding="utf-8"))
+    selectors["application"]["modal_forms"] = {
+        "applicant": {
+            "mode": "modal",
+            "dialog_selector": ".el-dialog__wrapper.dw-80.gs-dialog",
+            "title": "新增申请人",
+            "form_selector": "form.el-form.demo-inline-form",
+            "add_button_selector": ".modal-add[data-target='applicant-dialog']",
+            "save_button_text": "保 存",
+        },
+        "inventor": {
+            "mode": "modal",
+            "dialog_selector": ".el-dialog__wrapper.dw-80.gs-dialog",
+            "title": "新增发明人",
+            "form_selector": "form.el-form.dialog-form",
+            "add_button_selector": ".modal-add[data-target='inventor-dialog']",
+            "save_button_text": "保 存",
+        },
+    }
+    selectors["applicant_fields"] = {
+        "name": {"label": "申请人名称"},
+        "unified_social_credit_code": {"label": "统一社会信用代码"},
+        "address": {"label": "申请人地址"},
+        "postal_code": {"label": "邮政编码"},
+        "applicant_type": {"label": "申请人类型", "type": "select"},
+    }
+    selectors["inventor_fields"] = {
+        "name": {"label": "发明人姓名"},
+        "id_number": {"label": "身份证号码"},
+    }
+    # Exec-Agent-B exports may wrap the selector map in a selector_map object.
+    selector_path = tmp_path / "exec-agent-b-selectors.json"
+    selector_path.write_text(
+        json.dumps({"selector_map": selectors}, ensure_ascii=False), encoding="utf-8"
+    )
+    workflow = CNIPASubmitWorkflow(
+        page, loaded, selector_path, tmp_path / "state.json", tmp_path / "screenshots",
+        dry_run=True, hitl_handler=lambda *_: None,
+    )
+
+    result = workflow.run()
+
+    assert result["status"] == "draft_saved_dry_run"
+    assert page.evaluate("window.savedApplicants") == [
+        {
+            "name": "测试申请人",
+            "unified_social_credit_code": "TEST-CODE",
+            "address": "测试地址",
+            "postal_code": "100000",
+            "applicant_type": "企业",
+        },
+        {
+            "name": "第二申请人",
+            "unified_social_credit_code": "TEST-CODE-2",
+            "address": "第二地址",
+            "postal_code": "200000",
+            "applicant_type": "个人",
+        },
+    ]
+    assert page.evaluate("window.savedInventors") == [
+        {"name": "测试发明人", "id_number": "ID-1"},
+        {"name": "第二发明人", "id_number": "ID-2"},
+    ]
+    assert page.locator("#applicant-dialog").is_hidden()
+    assert page.locator("#inventor-dialog").is_hidden()
+    events = page.evaluate("window.actionEvents")
+    assert events.index("applicant-added") < events.index("fee-checked")
+    assert events.index("fee-checked") < events.index("inventor-added")
+    assert page.locator("#fee-reduction").is_checked()
+
+
+def test_five_document_zip_requires_xml_and_rejects_docx_only(tmp_path):
+    from modules.cnipa_submit import config as config_module
+
+    _, config_path = make_case(tmp_path, mode="zip_upload", fee_reduction=False)
+    config = json.loads(config_path.read_text(encoding="utf-8"))
+    docx_only = tmp_path / "docx-only.zip"
+    with zipfile.ZipFile(docx_only, "w") as archive:
+        archive.writestr("claims.docx", "not an XML export")
+    config["five_doc_zip"] = str(docx_only)
+    config_path.write_text(json.dumps(config), encoding="utf-8")
+
+    with pytest.raises(ValueError, match="国知局 ZIP 仅接受官方 Word 转 XML 工具生成的 XML 压缩包"):
+        load_submission_config(config_path)
+
+    assert config_module.MAX_FIVE_DOC_ZIP_BYTES == 200 * 1024 * 1024
+    assert config_module.MAX_DRAWING_BATCH_BYTES == 30 * 1024 * 1024
+
+
+def test_cli_selectors_argument_accepts_local_json_path():
+    from modules.cnipa_submit.cli import build_parser
+
+    parsed = build_parser().parse_args(["--config", "filing.json", "--selectors", "D:/cnipa/cnipa_selectors.json"])
+    assert parsed.selectors == "D:/cnipa/cnipa_selectors.json"
