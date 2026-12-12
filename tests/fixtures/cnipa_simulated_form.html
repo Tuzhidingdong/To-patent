@@ -9,7 +9,12 @@
   .tab-panel{display:none;border:1px solid #ddd;padding:10px}
   .tab-panel.active{display:block}
   .ck-content.editor1{min-height:48px;border:1px solid #999;padding:8px}
-  .el-dialog__wrapper.gs-dialog{display:none;position:fixed;inset:20%;background:#fff;border:2px solid #444;padding:24px}
+  .el-dialog__wrapper.gs-dialog{display:none;position:fixed;inset:20%;background:#fff;border:2px solid #444;padding:24px;z-index:20}
+  .el-dialog__wrapper.dw-80.gs-dialog{inset:8%;overflow:auto}
+  .el-form-item{display:flex;gap:12px;margin:8px 0}
+  .el-form-item__label{width:150px}
+  .el-select-dropdown{display:none;border:1px solid #999;background:#fff}
+  .el-select-dropdown__item{padding:4px;cursor:pointer}
   .el-message.el-message--error,.el-form-item__error{color:#b00}
   .el-upload__input{display:none}
 </style>
@@ -36,6 +41,7 @@
         </div>
       </div>
       <button id="add-applicant" type="button">新增申请人</button>
+      <button class="modal-add" data-target="applicant-dialog" type="button">新增</button>
       <label><input type="checkbox" id="fee-reduction">请求费减</label>
     </div>
     <div class="collapse-card fmr" data-card="fmr">
@@ -47,6 +53,7 @@
         </div>
       </div>
       <button id="add-inventor" type="button">新增发明人</button>
+      <button class="modal-add" data-target="inventor-dialog" type="button">新增</button>
     </div>
     <div class="collapse-card lxr" data-card="lxr">
       <h3 data-card-header>联系人</h3>
@@ -57,6 +64,36 @@
     <div class="collapse-card zyfy" data-card="zyfy">
       <h3 data-card-header>摘要附图</h3>
       <label>摘要附图图号<input id="abstract-figure-number" type="number" min="1"></label>
+    </div>
+    <div class="el-dialog__wrapper dw-80 gs-dialog" id="applicant-dialog" role="dialog" aria-modal="true">
+      <h3>新增申请人</h3>
+      <form class="el-form demo-inline-form">
+        <div class="el-form-item"><label class="el-form-item__label">申请人名称</label><div class="el-form-item__content"><input class="el-input__inner" name="dialog_applicant_name"></div></div>
+        <div class="el-form-item"><label class="el-form-item__label">统一社会信用代码</label><div class="el-form-item__content"><input class="el-input__inner" name="dialog_applicant_credit_code"></div></div>
+        <div class="el-form-item"><label class="el-form-item__label">申请人地址</label><div class="el-form-item__content"><input class="el-input__inner" name="dialog_applicant_address"></div></div>
+        <div class="el-form-item"><label class="el-form-item__label">邮政编码</label><div class="el-form-item__content"><input class="el-input__inner" name="dialog_applicant_postal_code"></div></div>
+        <div class="el-form-item">
+          <label class="el-form-item__label">申请人类型</label>
+          <div class="el-form-item__content">
+            <div class="el-select cs-select" id="dialog-applicant-type">
+              <input class="el-input__inner" name="dialog_applicant_type" readonly>
+              <div class="el-select-dropdown">
+                <div class="el-select-dropdown__item">企业</div>
+                <div class="el-select-dropdown__item">个人</div>
+              </div>
+            </div>
+          </div>
+        </div>
+        <button id="save-applicant-modal" type="button">保 存</button>
+      </form>
+    </div>
+    <div class="el-dialog__wrapper dw-80 gs-dialog" id="inventor-dialog" role="dialog" aria-modal="true">
+      <h3>新增发明人</h3>
+      <form class="el-form dialog-form">
+        <div class="el-form-item"><label class="el-form-item__label">发明人姓名</label><div class="el-form-item__content"><input class="el-input__inner" name="dialog_inventor_name"></div></div>
+        <div class="el-form-item"><label class="el-form-item__label">身份证号码</label><div class="el-form-item__content"><input class="el-input__inner" name="dialog_inventor_id_number"></div></div>
+        <button id="save-inventor-modal" type="button">保 存</button>
+      </form>
     </div>
     <nav>
       <button id="tab-Claims" type="button">权利要求书</button>
@@ -76,7 +113,7 @@
     </div>
     <div class="el-message el-message--error" id="preview-error" style="display:none"></div>
     <div class="el-form-item__error" id="field-error" style="display:none"></div>
-    <div class="el-dialog__wrapper gs-dialog" role="dialog" aria-modal="true">
+    <div class="el-dialog__wrapper new-gs-message-box gs-dialog gs-dialog-confirm" role="dialog" aria-modal="true">
       <h3>保存确认</h3>
       <button type="button" data-choice="save-no-refresh" aria-pressed="true">保存不刷新</button>
       <button type="button" data-choice="save-refresh">保存并刷新</button>
@@ -89,6 +126,8 @@
   </section>
 <script>
   window.actionEvents=[];
+  window.savedApplicants=[];
+  window.savedInventors=[];
   window.formalSubmitClicked=false;
   window.saveMode=null;
   window.forcePreviewError=false;
@@ -111,6 +150,39 @@
   }
   document.querySelector('#add-applicant').addEventListener('click',()=>addRow('applicants','applicant'));
   document.querySelector('#add-inventor').addEventListener('click',()=>addRow('inventors','inventor'));
+  document.querySelectorAll('.modal-add').forEach(button=>button.addEventListener('click',()=>{
+    document.getElementById(button.dataset.target).style.display='block';
+  }));
+  document.querySelectorAll('.el-select.cs-select').forEach(select=>{
+    select.addEventListener('click',()=>{
+      const dropdown=select.querySelector('.el-select-dropdown');
+      dropdown.style.display='block';
+    });
+    select.querySelectorAll('.el-select-dropdown__item').forEach(option=>option.addEventListener('click',event=>{
+      event.stopPropagation();
+      select.querySelector('input').value=option.textContent.trim();
+      select.querySelector('.el-select-dropdown').style.display='none';
+    }));
+  });
+  document.querySelector('#save-applicant-modal').addEventListener('click',()=>{
+    const dialog=document.querySelector('#applicant-dialog');
+    const value=name=>dialog.querySelector(`[name="dialog_applicant_${name}"]`).value;
+    window.savedApplicants.push({
+      name:value('name'), unified_social_credit_code:value('credit_code'),
+      address:value('address'), postal_code:value('postal_code'), applicant_type:value('type')
+    });
+    window.actionEvents.push('applicant-added');
+    dialog.style.display='none';
+  });
+  document.querySelector('#save-inventor-modal').addEventListener('click',()=>{
+    const dialog=document.querySelector('#inventor-dialog');
+    window.savedInventors.push({
+      name:dialog.querySelector('[name="dialog_inventor_name"]').value,
+      id_number:dialog.querySelector('[name="dialog_inventor_id_number"]').value
+    });
+    window.actionEvents.push('inventor-added');
+    dialog.style.display='none';
+  });
   document.querySelector('#fee-reduction').addEventListener('change',()=>window.actionEvents.push('fee-checked'));
   const tabs={claims:'Claims',description:'Description',drawings:'Drawings',abstract:'Abstract'};
   for(const [key,label] of Object.entries(tabs)){
