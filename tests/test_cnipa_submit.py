@@ -205,7 +205,7 @@ def test_modal_entry_saves_each_applicant_and_inventor_and_selects_dropdown(page
             "dialog_selector": ".el-dialog__wrapper.dw-80.gs-dialog",
             "title": "新增申请人",
             "form_selector": "form.el-form.demo-inline-form",
-            "add_button_selector": ".modal-add[data-target='applicant-dialog']",
+            "add_button_text": "新增",
             "save_button_text": "保 存",
         },
         "inventor": {
@@ -213,7 +213,7 @@ def test_modal_entry_saves_each_applicant_and_inventor_and_selects_dropdown(page
             "dialog_selector": ".el-dialog__wrapper.dw-80.gs-dialog",
             "title": "新增发明人",
             "form_selector": "form.el-form.dialog-form",
-            "add_button_selector": ".modal-add[data-target='inventor-dialog']",
+            "add_button_text": "新增",
             "save_button_text": "保 存",
         },
     }
