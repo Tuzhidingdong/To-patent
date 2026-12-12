@@ -7,6 +7,7 @@ connection pooling when available and retains a stdlib urllib fallback.
 from __future__ import annotations
 
 import os
+import socket
 import urllib.error
 import urllib.request
 from dataclasses import dataclass
@@ -201,7 +202,14 @@ class HttpTransport:
         except Exception as exc:
             if httpx is not None and isinstance(exc, httpx.TimeoutException):
                 raise RuntimeError(f"request timeout for {url}: {exc}") from exc
-            if isinstance(exc, (urllib.error.URLError, TimeoutError, OSError)):
+            if isinstance(exc, (TimeoutError, socket.timeout)):
+                raise RuntimeError(f"request timeout for {url}: {exc}") from exc
+            if isinstance(exc, urllib.error.URLError):
+                reason = getattr(exc, "reason", "")
+                if isinstance(reason, (TimeoutError, socket.timeout)) or "timed out" in str(reason).casefold():
+                    raise RuntimeError(f"request timeout for {url}: {reason}") from exc
+                raise RuntimeError(f"request failed for {url}: {exc}") from exc
+            if isinstance(exc, OSError):
                 raise RuntimeError(f"request failed for {url}: {exc}") from exc
             raise
 

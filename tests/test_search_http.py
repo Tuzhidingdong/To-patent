@@ -69,3 +69,15 @@ def test_httpresponse_contract_remains_compatible():
     response = HttpResponse(200, "<html/>", {"content-type": "text/html"}, "https://example.test")
     assert response.status == 200
     assert response.body == "<html/>"
+
+
+def test_custom_transport_timeouts_are_normalized():
+    import pytest
+
+    class TimeoutClient:
+        def request(self, *args, **kwargs):
+            raise TimeoutError("timed out")
+
+    transport = HttpTransport(client=TimeoutClient(), environ={})
+    with pytest.raises(RuntimeError, match="request timeout"):
+        transport.get("https://example.test")
