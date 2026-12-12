@@ -42,7 +42,12 @@
       </div>
       <button id="add-applicant" type="button">新增申请人</button>
       <button class="modal-add" data-target="applicant-dialog" type="button">新增</button>
-      <label><input type="checkbox" id="fee-reduction">请求费减</label>
+      <div class="common-br-cell">
+        <label class="el-checkbox gs-checkbox">
+          <input type="checkbox" class="el-checkbox__original" id="fee-reduction">
+          <span>请求费减</span>
+        </label>
+      </div>
     </div>
     <div class="collapse-card fmr" data-card="fmr">
       <h3 data-card-header>发明人</h3>
@@ -63,7 +68,11 @@
     </div>
     <div class="collapse-card zyfy" data-card="zyfy">
       <h3 data-card-header>摘要附图</h3>
-      <label>摘要附图图号<input id="abstract-figure-number" type="number" min="1"></label>
+      <label>摘要附图图号
+        <div class="gs-input zyft-input">
+          <input id="abstract-figure-number" class="el-input__inner" type="text" maxlength="8">
+        </div>
+      </label>
     </div>
     <div class="el-dialog__wrapper dw-80 gs-dialog" id="applicant-dialog" role="dialog" aria-modal="true">
       <h3>新增申请人</h3>
