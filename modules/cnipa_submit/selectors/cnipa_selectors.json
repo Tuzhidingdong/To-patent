@@ -1,0 +1,62 @@
+{
+  "_comment": "用于本地模拟 HTML 与 CI 的选择器；不要拿它作为生产 CNIPA DOM 映射。",
+  "hitl": {
+    "login_required": "#login-required",
+    "fee_reduction": "#fee-reduction-required",
+    "electronic_signature": "#signature-required",
+    "final_submit": "#formal-submit"
+  },
+  "application": {
+    "new_application": "#new-application",
+    "application_form": "#application-form",
+    "resume_draft": "#resume-draft",
+    "groups": {
+      "fmmc": ".collapse-card.fmmc",
+      "fmr": ".collapse-card.fmr",
+      "sqr": ".collapse-card.sqr",
+      "lxr": ".collapse-card.lxr",
+      "zyfy": ".collapse-card.zyfy"
+    },
+    "fields": {
+      "invention_title": "#invention-title",
+      "ipc_codes": "#ipc-codes"
+    },
+    "add_applicant": "#add-applicant",
+    "add_inventor": "#add-inventor",
+    "fee_reduction_checkbox": "#fee-reduction",
+    "abstract_figure_number": "#abstract-figure-number",
+    "tabs": {
+      "claims": "#tab-Claims",
+      "description": "#tab-Description",
+      "drawings": "#tab-Drawings",
+      "abstract": "#tab-Abstract"
+    },
+    "ckeditor_editor": ".tab-panel.active .ck-content.editor1",
+    "zip_upload": "input.el-upload__input[accept='.zip']",
+    "drawings_upload": "#drawings-upload",
+    "save_container": "div.fmzlqqs-btn",
+    "save_dialog": ".el-dialog__wrapper.gs-dialog",
+    "save_no_refresh_text": "保存不刷新",
+    "save_dialog_confirm_text": "确定",
+    "preview_text": "预 览",
+    "save_text": "保 存",
+    "error_message": ".el-message.el-message--error",
+    "form_item_error": ".el-form-item__error",
+    "draft_saved": "#save-success"
+  },
+  "applicant_fields": {
+    "name": "input[name='applicant_name']",
+    "unified_social_credit_code": "input[name='applicant_credit_code']",
+    "address": "input[name='applicant_address']",
+    "postal_code": "input[name='applicant_postal_code']"
+  },
+  "inventor_fields": {
+    "name": "input[name='inventor_name']",
+    "id_number": "input[name='inventor_id_number']"
+  },
+  "contact_fields": {
+    "name": "input[name='contact_name']",
+    "phone": "input[name='contact_phone']",
+    "email": "input[name='contact_email']"
+  }
+}

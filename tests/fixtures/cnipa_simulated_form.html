@@ -1,0 +1,146 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>CNIPA ElementUI + CKEditor simulated form</title>
+<style>
+  body{font-family:Arial,sans-serif;margin:24px}
+  .collapse-card{border:1px solid #bbb;margin:8px 0;padding:12px}
+  .tab-panel{display:none;border:1px solid #ddd;padding:10px}
+  .tab-panel.active{display:block}
+  .ck-content.editor1{min-height:48px;border:1px solid #999;padding:8px}
+  .el-dialog__wrapper.gs-dialog{display:none;position:fixed;inset:20%;background:#fff;border:2px solid #444;padding:24px}
+  .el-message.el-message--error,.el-form-item__error{color:#b00}
+  .el-upload__input{display:none}
+</style>
+</head>
+<body>
+  <div id="login-required" style="display:none">请登录</div>
+  <button id="manual-login" type="button">模拟人工登录</button>
+  <span id="logged-in" style="display:none">已登录</span>
+  <button id="new-application" type="button">新申请</button>
+  <section id="application-form" style="display:none">
+    <div class="collapse-card fmmc" data-card="fmmc">
+      <h3 data-card-header>发明名称</h3>
+      <label>发明名称<input id="invention-title"></label>
+      <label>IPC<input id="ipc-codes"></label>
+    </div>
+    <div class="collapse-card sqr" data-card="sqr">
+      <h3 data-card-header>申请人</h3>
+      <div id="applicants">
+        <div class="applicant-row">
+          <input name="applicant_name" aria-label="申请人名称">
+          <input name="applicant_credit_code" aria-label="统一社会信用代码">
+          <input name="applicant_address" aria-label="申请人地址">
+          <input name="applicant_postal_code" aria-label="邮政编码">
+        </div>
+      </div>
+      <button id="add-applicant" type="button">新增申请人</button>
+      <label><input type="checkbox" id="fee-reduction">请求费减</label>
+    </div>
+    <div class="collapse-card fmr" data-card="fmr">
+      <h3 data-card-header>发明人</h3>
+      <div id="inventors">
+        <div class="inventor-row">
+          <input name="inventor_name" aria-label="发明人名称">
+          <input name="inventor_id_number" aria-label="发明人证件号码">
+        </div>
+      </div>
+      <button id="add-inventor" type="button">新增发明人</button>
+    </div>
+    <div class="collapse-card lxr" data-card="lxr">
+      <h3 data-card-header>联系人</h3>
+      <input name="contact_name" aria-label="联系人">
+      <input name="contact_phone" aria-label="联系电话">
+      <input name="contact_email" aria-label="联系邮箱">
+    </div>
+    <div class="collapse-card zyfy" data-card="zyfy">
+      <h3 data-card-header>摘要附图</h3>
+      <label>摘要附图图号<input id="abstract-figure-number" type="number" min="1"></label>
+    </div>
+    <nav>
+      <button id="tab-Claims" type="button">权利要求书</button>
+      <button id="tab-Description" type="button">说明书</button>
+      <button id="tab-Drawings" type="button">说明书附图</button>
+      <button id="tab-Abstract" type="button">说明书摘要</button>
+    </nav>
+    <div class="tab-panel active" data-tab="claims"><div class="ck-content editor1" contenteditable="true"></div></div>
+    <div class="tab-panel" data-tab="description"><div class="ck-content editor1" contenteditable="true"></div></div>
+    <div class="tab-panel" data-tab="drawings"><div class="ck-content editor1" contenteditable="true"></div></div>
+    <div class="tab-panel" data-tab="abstract"><div class="ck-content editor1" contenteditable="true"></div></div>
+    <input class="el-upload__input" type="file" accept=".zip">
+    <input id="drawings-upload" type="file" multiple>
+    <div class="fmzlqqs-btn">
+      <button id="preview" type="button">预 览</button>
+      <button id="save" type="button">保 存</button>
+    </div>
+    <div class="el-message el-message--error" id="preview-error" style="display:none"></div>
+    <div class="el-form-item__error" id="field-error" style="display:none"></div>
+    <div class="el-dialog__wrapper gs-dialog" role="dialog" aria-modal="true">
+      <h3>保存确认</h3>
+      <button type="button" data-choice="save-no-refresh" aria-pressed="true">保存不刷新</button>
+      <button type="button" data-choice="save-refresh">保存并刷新</button>
+      <button type="button" id="save-confirm">确定</button>
+    </div>
+    <span id="save-success" style="display:none">保存成功</span>
+    <div id="fee-reduction-required" style="display:none">请确认费减</div>
+    <div id="signature-required" style="display:none">请签名</div>
+    <button id="formal-submit" type="button">正式提交（工作流不得点击）</button>
+  </section>
+<script>
+  window.actionEvents=[];
+  window.formalSubmitClicked=false;
+  window.saveMode=null;
+  window.forcePreviewError=false;
+  const form=document.querySelector('#application-form');
+  document.querySelector('#manual-login').addEventListener('click',()=>{
+    document.querySelector('#login-required').style.display='none';
+    document.querySelector('#logged-in').style.display='inline';
+  });
+  document.querySelector('#new-application').addEventListener('click',()=>form.style.display='block');
+  function addRow(containerId,kind){
+    const container=document.getElementById(containerId);
+    const row=document.createElement('div');
+    row.className=kind+'-row';
+    const names=kind==='applicant'
+      ? ['applicant_name','applicant_credit_code','applicant_address','applicant_postal_code']
+      : ['inventor_name','inventor_id_number'];
+    for(const name of names){const input=document.createElement('input');input.name=name;row.appendChild(input);}
+    container.appendChild(row);
+    window.actionEvents.push(kind+'-added');
+  }
+  document.querySelector('#add-applicant').addEventListener('click',()=>addRow('applicants','applicant'));
+  document.querySelector('#add-inventor').addEventListener('click',()=>addRow('inventors','inventor'));
+  document.querySelector('#fee-reduction').addEventListener('change',()=>window.actionEvents.push('fee-checked'));
+  const tabs={claims:'Claims',description:'Description',drawings:'Drawings',abstract:'Abstract'};
+  for(const [key,label] of Object.entries(tabs)){
+    document.querySelector('#tab-'+label).addEventListener('click',()=>{
+      document.querySelectorAll('.tab-panel').forEach(p=>p.classList.toggle('active',p.dataset.tab===key));
+    });
+  }
+  document.querySelector('#preview').addEventListener('click',()=>{
+    const err=document.querySelector('#preview-error');
+    if(window.forcePreviewError){err.textContent='说明书附图图号缺失';err.style.display='block';}
+    else {err.textContent='';err.style.display='none';}
+  });
+  document.querySelector('#save').addEventListener('click',()=>{
+    document.querySelector('.el-dialog__wrapper.gs-dialog').style.display='block';
+  });
+  document.querySelector('[data-choice="save-no-refresh"]').addEventListener('click',()=>{
+    window.saveMode='保存不刷新';
+    document.querySelector('[data-choice="save-no-refresh"]').setAttribute('aria-pressed','true');
+    document.querySelector('[data-choice="save-refresh"]').setAttribute('aria-pressed','false');
+  });
+  document.querySelector('[data-choice="save-refresh"]').addEventListener('click',()=>{
+    window.saveMode='保存并刷新';
+    document.querySelector('[data-choice="save-refresh"]').setAttribute('aria-pressed','true');
+    document.querySelector('[data-choice="save-no-refresh"]').setAttribute('aria-pressed','false');
+  });
+  document.querySelector('#save-confirm').addEventListener('click',()=>{
+    document.querySelector('.el-dialog__wrapper.gs-dialog').style.display='none';
+    document.querySelector('#save-success').style.display='inline';
+  });
+  document.querySelector('#formal-submit').addEventListener('click',()=>window.formalSubmitClicked=true);
+</script>
+</body>
+</html>

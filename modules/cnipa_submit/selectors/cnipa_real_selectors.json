@@ -1,0 +1,43 @@
+{
+  "_source": "Exec-Agent-B offline DOM observations explicitly supplied in the task description; the original cnipa_selectors.json payload was not present in the repository or Library.",
+  "_production_ready": false,
+  "_missing_observed_values": [
+    "invention-title and IPC input selectors inside .collapse-card.fmmc",
+    "applicant/inventor/contact field selectors and add-row button selectors inside .collapse-card.sqr/.fmr/.lxr",
+    "fee-reduction checkbox selector inside .collapse-card.sqr",
+    "abstract_figure_number input selector inside .collapse-card.zyfy",
+    "navigation/new-application and resume selectors"
+  ],
+  "application": {
+    "groups": {
+      "fmmc": ".collapse-card.fmmc",
+      "fmr": ".collapse-card.fmr",
+      "sqr": ".collapse-card.sqr",
+      "lxr": ".collapse-card.lxr",
+      "zyfy": ".collapse-card.zyfy"
+    },
+    "tabs": {
+      "claims": "#tab-Claims",
+      "description": "#tab-Description",
+      "drawings": "#tab-Drawings",
+      "abstract": "#tab-Abstract"
+    },
+    "ckeditor_editor": ".ck-content.editor1",
+    "zip_upload": "input.el-upload__input[accept='.zip']",
+    "save_container": "div.fmzlqqs-btn",
+    "save_dialog": ".el-dialog__wrapper.gs-dialog",
+    "save_no_refresh_text": "保存不刷新",
+    "save_dialog_confirm_text": "确定",
+    "preview_text": "预 览",
+    "save_text": "保 存",
+    "error_message": ".el-message.el-message--error",
+    "form_item_error": ".el-form-item__error",
+    "add_applicant_container": ".collapse-card.sqr",
+    "add_applicant_text": "新增申请人",
+    "fields": {},
+    "tabs_only": true
+  },
+  "applicant_fields": {},
+  "inventor_fields": {},
+  "contact_fields": {}
+}
