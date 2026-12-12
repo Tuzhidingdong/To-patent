@@ -57,11 +57,17 @@ class CNIPASubmitWorkflow:
 
         self._handle_login_gate()
         self._open_application()
+        self._handle_nonfinal_human_gates()
         self._fill_application_fields()
+        self._handle_nonfinal_human_gates()
         self._upload_five_documents()
+        self._handle_nonfinal_human_gates()
         self._upload_drawings()
+        self._handle_nonfinal_human_gates()
         self._run_preflight()
+        self._handle_nonfinal_human_gates()
         self._save_draft()
+        self._handle_nonfinal_human_gates()
         self._screenshot("draft-saved")
 
         if self.dry_run:
@@ -257,6 +263,10 @@ class CNIPASubmitWorkflow:
         self._wait_visible("application.draft_saved")
         self.state.mark_step("draft_saved", self.state_path)
 
+    def _handle_nonfinal_human_gates(self) -> None:
+        self._handle_login_gate()
+        self._handle_optional_human_gates()
+
     def _handle_optional_human_gates(self) -> None:
         for key, checkpoint, message in (
             (
@@ -270,5 +280,5 @@ class CNIPASubmitWorkflow:
                 "请本人完成电子签名或数字证书/UKey确认；程序不会操作证书。",
             ),
         ):
-            if self._is_visible(key):
+            if self._is_visible(key) and checkpoint not in self.state.hitl_acknowledgements:
                 self._pause_for_human(checkpoint, message)
