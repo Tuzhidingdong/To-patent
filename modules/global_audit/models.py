@@ -110,6 +110,9 @@ class PriorArtRecord:
     def canonical_publication_number(self) -> str:
         return "".join(ch for ch in self.publication_number.upper() if ch.isalnum())
 
+    def to_core_contract(self):
+        return to_core_contract(self)
+
     @classmethod
     def from_mapping(cls, data: dict[str, Any], *, source: str = "") -> "PriorArtRecord":
         """Map heterogeneous provider fields into the shared record contract."""
@@ -172,8 +175,13 @@ class AuditReport:
     limitations: list[str] = field(default_factory=list)
     generated_at: str = field(default_factory=lambda: datetime.now(timezone.utc).isoformat())
 
+    def to_core_contract(self):
+        return to_core_contract(self)
+
     def to_dict(self) -> dict[str, Any]:
-        return asdict(self)
+        payload = asdict(self)
+        payload["core_contract"] = self.to_core_contract().model_dump(mode="json")
+        return payload
 
     def to_json(self, *, indent: int = 2) -> str:
         return json.dumps(self.to_dict(), ensure_ascii=False, indent=indent)
@@ -261,3 +269,99 @@ class AuditReport:
         json_path.write_text(self.to_json() + "\n", encoding="utf-8")
         markdown_path.write_text(self.to_markdown(), encoding="utf-8")
         return json_path, markdown_path
+
+
+def to_core_contract(value: PriorArtRecord | AuditReport):
+    """Convert global-audit domain records to strict shared core contracts."""
+    from core.schema import (
+        AuditReport as CoreAuditReport,
+        PatentabilityDecision,
+        PriorArtRecord as CorePriorArtRecord,
+        to_core_contract as validate_core,
+    )
+
+    def parse_datetime(raw: Any):
+        if not raw:
+            return None
+        if isinstance(raw, datetime):
+            return raw
+        try:
+            return datetime.fromisoformat(str(raw).replace("Z", "+00:00"))
+        except (TypeError, ValueError):
+            return None
+
+    if isinstance(value, PriorArtRecord):
+        metadata = value.raw_metadata or {}
+        raw_score = next(
+            (metadata.get(key) for key in (
+                "similarity", "overall_similarity", "relevance_score", "score"
+            ) if metadata.get(key) is not None),
+            None,
+        )
+        try:
+            score = float(raw_score) if raw_score is not None else None
+        except (TypeError, ValueError):
+            score = None
+        if score is not None and not 0.0 <= score <= 1.0:
+            score = None
+        url = value.source_url if value.source_url.startswith(("https://", "http://")) else None
+        return validate_core({
+            "publication_number": value.publication_number,
+            "jurisdiction": value.jurisdiction or None,
+            "title": value.title or "(title unavailable)",
+            "abstract": value.abstract,
+            "claims": value.claims,
+            "similarity": score,
+            "conflict_features": value.technical_features,
+            "publication_date": parse_datetime(value.publication_date),
+            "source_url": url,
+            "search_source": value.source or None,
+        }, CorePriorArtRecord)
+
+    if isinstance(value, AuditReport):
+        def decision(terms: tuple[str, ...]):
+            matched = [
+                item for item in value.findings
+                if any(term.casefold() in item.category.casefold() for term in terms)
+            ]
+            if not matched:
+                return PatentabilityDecision.NOT_ASSESSED
+            severities = {str(item.severity).casefold() for item in matched}
+            if severities.intersection({"high", "critical", "严重", "高"}):
+                return PatentabilityDecision.NOT_SUPPORTED
+            if severities.intersection({"low", "info", "低", "提示"}):
+                return PatentabilityDecision.SUPPORTED
+            return PatentabilityDecision.UNCERTAIN
+
+        duplicate_rate = None
+        for key in ("duplicate_rate", "duplicate_percentage", "duplicate_rate_percent"):
+            try:
+                candidate = float(value.dedup_summary.get(key))
+            except (TypeError, ValueError):
+                continue
+            if 0.0 <= candidate <= 100.0:
+                duplicate_rate = candidate
+                break
+        blockers = [
+            f"{item.title}: {item.analysis}".strip(": ")
+            for item in value.findings
+            if str(item.severity).casefold() in {"high", "critical", "严重", "高"}
+        ]
+        notes = [value.executive_summary] if value.executive_summary else []
+        notes.extend(value.recommendations)
+        notes.extend(value.limitations)
+        payload = {
+            "novelty": decision(("新颖性", "novelty")),
+            "inventiveness": decision(("创造性", "inventive step", "inventiveness")),
+            "utility": decision(("工业实用性", "实用性", "industrial applicability", "utility")),
+            "duplicate_rate": duplicate_rate,
+            "blocking_items": blockers,
+            "notes": notes,
+            "reviewer": "IndependentPatentExaminer",
+        }
+        reviewed_at = parse_datetime(value.generated_at)
+        if reviewed_at is not None:
+            payload["reviewed_at"] = reviewed_at
+        return validate_core(payload, CoreAuditReport)
+
+    raise TypeError(f"Unsupported global audit value: {type(value).__name__}")
