@@ -4,18 +4,19 @@ from __future__ import annotations
 import argparse
 import json
 from pathlib import Path
+from collections.abc import Sequence
 
 from .planner import create_plan_from_files
 from .writer import build_draft, write_five_books
 
 
-def main() -> int:
+def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Convert a scientific paper and SI into patent five books.")
     parser.add_argument("--paper", required=True)
     parser.add_argument("--si", action="append", default=[], help="Supporting Information file; repeatable.")
     parser.add_argument("--output-dir", required=True)
     parser.add_argument("--allow-offline-audit", action="store_true")
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
 
     output_dir = Path(args.output_dir)
     output_dir.mkdir(parents=True, exist_ok=True)
