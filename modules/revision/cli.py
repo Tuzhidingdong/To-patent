@@ -4,17 +4,18 @@ from __future__ import annotations
 import argparse
 import json
 from pathlib import Path
+from collections.abc import Sequence
 
 from .engine import revise_docx
 from .models import RevisionEdit
 
 
-def main() -> int:
+def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Loss-preserving, audited patent DOCX revision.")
     parser.add_argument("--source", required=True)
     parser.add_argument("--output", required=True)
     parser.add_argument("--edits-json", required=True, help="JSON array of before/after/reason edits.")
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
 
     payload = json.loads(Path(args.edits_json).read_text(encoding="utf-8"))
     edits = [RevisionEdit(**item) for item in payload]
