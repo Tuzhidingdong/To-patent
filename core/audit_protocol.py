@@ -137,7 +137,7 @@ def load_global_audit_gateway(
         or (browser_search is None and env_browser_search)
         or bool(browser_cdp_url or os.getenv("PATENT_SEARCH_CDP_URL"))
         or bool(browser_user_data_dir or os.getenv("PATENT_SEARCH_USER_DATA_DIR"))
-        or browser_headed is not None
+        or browser_headed is True
         or env_browser_headed
     )
     if not browser_options_requested:
