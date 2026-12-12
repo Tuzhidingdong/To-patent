@@ -17,7 +17,7 @@ jobs:
         with:
           python-version: "3.11"
       - run: python -m pip install -e ".[test]"
-      - run: python -m pytest -q -m network
+      - run: python -m pytest -q -s -m network
         env:
           RUN_PUBLIC_SMOKE: "1"
           EPO_OPS_KEY: ${{ secrets.EPO_OPS_KEY }}
