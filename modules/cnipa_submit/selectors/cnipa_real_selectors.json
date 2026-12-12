@@ -3,10 +3,8 @@
   "_production_ready": false,
   "_missing_observed_values": [
     "invention-title and IPC input selectors inside .collapse-card.fmmc",
-    "applicant/inventor/contact field selectors and add-row button selectors inside .collapse-card.sqr/.fmr/.lxr",
-    "fee-reduction checkbox selector inside .collapse-card.sqr",
-    "abstract_figure_number input selector inside .collapse-card.zyfy",
-    "navigation/new-application and resume selectors"
+    "contact field selectors inside .collapse-card.lxr",
+    "new-application navigation and saved-draft resume selectors"
   ],
   "application": {
     "groups": {
