@@ -127,7 +127,7 @@ class PriorArtRecord:
         return cls(
             publication_number=str(number),
             title=str(pick("title", "invention_title", "patent_title", "publication_title")),
-            abstract=str(pick("abstract", "patent_abstract", "summary")),
+            abstract=str(pick("publication_abstract", "abstract", "patent_abstract", "summary")),
             claims=_strings(pick("claims", "claim_text", default=[])),
             publication_date=str(pick("publication_date", "date", "patent_date")),
             jurisdiction=str(pick("jurisdiction", "country", "country_code")),
@@ -140,7 +140,7 @@ class PriorArtRecord:
             family_ids=_strings(pick("family_ids", "family", default=[])),
             technical_features=_strings(pick("technical_features", "features", default=[])),
             raw_metadata={k: v for k, v in data.items()
-                          if k not in {"claims", "claim_text", "abstract", "patent_abstract"}},
+                          if k not in {"claims", "claim_text", "publication_abstract", "abstract", "patent_abstract"}},
         )
 
 

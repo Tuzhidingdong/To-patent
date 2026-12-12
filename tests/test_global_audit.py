@@ -190,3 +190,43 @@ def test_official_api_adapters_surface_missing_credentials():
     query = PatentSearchQuery(title="semiconductor device")
     assert EPOOPSAdapter(consumer_key="", consumer_secret="").search(query).status == "requires_credentials"
     assert PatentsViewAdapter(api_key="").search(query).status == "requires_credentials"
+
+
+def test_patentsview_publication_api_uses_official_field_contract():
+    import json
+    from urllib.parse import parse_qs, urlparse
+
+    from modules.global_audit.searchers.patentsview import PatentsViewAdapter
+
+    class FakePublicationTransport:
+        def __init__(self):
+            self.url = ""
+            self.headers = {}
+
+        def get(self, url, *, headers=None, timeout=8.0):
+            self.url = url
+            self.headers = headers or {}
+            payload = {
+                "error": False,
+                "count": 1,
+                "total_hits": 1,
+                "publications": [{
+                    "document_number": "US20240001234A1",
+                    "publication_title": "Thermal management of battery modules",
+                    "publication_abstract": "A temperature sensor controls a liquid cooling plate.",
+                    "publication_date": "2024-01-18",
+                }],
+            }
+            return HttpResponse(200, json.dumps(payload), {"content-type": "application/json"}, url)
+
+    transport = FakePublicationTransport()
+    response = PatentsViewAdapter(transport=transport, api_key="test-key").search(
+        PatentSearchQuery(title="battery thermal management")
+    )
+    params = parse_qs(urlparse(transport.url).query)
+    fields = json.loads(params["f"][0])
+    assert "document_number" in fields
+    assert response.status == "ok"
+    assert response.records[0].publication_number == "US20240001234A1"
+    assert response.records[0].abstract.startswith("A temperature sensor")
+    assert transport.headers["X-Api-Key"] == "test-key"

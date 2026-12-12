@@ -6,6 +6,10 @@ on:
     branches: ["feat/global-search-and-examiner"]
     paths:
       - ".github/workflows/public-smoke.yml"
+      - "modules/global_audit/models.py"
+      - "modules/global_audit/searchers/epo_ops.py"
+      - "modules/global_audit/searchers/patentsview.py"
+      - "tests/test_global_audit.py"
 
 jobs:
   smoke:

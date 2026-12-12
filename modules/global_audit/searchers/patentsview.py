@@ -37,7 +37,7 @@ class PatentsViewAdapter(SearchAdapter):
             text_query = " ".join(terms[:8]) or query.title
             api_query = {"_text_any": {"publication_title": text_query}}
             fields = [
-                "publication_number", "publication_title", "publication_abstract",
+                "document_number", "publication_title", "publication_abstract",
                 "publication_date",
             ]
             params = urlencode({"q": json.dumps(api_query), "f": json.dumps(fields)})

@@ -107,7 +107,7 @@ class EPOOPSAdapter(SearchAdapter):
             )
         try:
             token = self._token()
-            url = self.api_root + "/published-data/search/biblio?q=" + quote(expression, safe="=()\" ")
+            url = self.api_root + "/published-data/search?q=" + quote(expression, safe="=()\" ")
             response = self.transport.get(url, headers={
                 "Authorization": "Bearer " + token,
                 "Accept": "application/exchange+xml",
