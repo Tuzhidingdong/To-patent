@@ -423,10 +423,21 @@ class CNIPASubmitWorkflow:
             add_button = card.locator(str(add_selector)).first
         else:
             add_text = str(spec.get("add_button_text") or "新增")
-            add_button = card.locator("button").filter(has_text=add_text).first
-            if add_button.count() == 0:
+            add_button = None
+            buttons = card.locator("button")
+            for index in range(buttons.count()):
+                candidate = buttons.nth(index)
+                if (
+                    candidate.is_visible()
+                    and self._normalize_label(candidate.inner_text()) == self._normalize_label(add_text)
+                ):
+                    add_button = candidate
+                    break
+            if add_button is None:
                 alternate = "新增申请人" if modal_name == "applicant" else "新增发明人"
                 add_button = card.get_by_text(alternate, exact=True).first
+            if add_button.count() == 0:
+                add_button = card.locator("button").filter(has_text=add_text).first
         if add_button.count() == 0:
             raise RuntimeError(f"Could not find the {modal_name} add button in .collapse-card.{card_name}.")
         add_button.wait_for(state="visible", timeout=self.timeout_ms)
