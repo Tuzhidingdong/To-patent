@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from dataclasses import asdict, dataclass, is_dataclass
+import os
 from importlib import import_module
 from typing import Any, Mapping, Protocol, Sequence, runtime_checkable
 
@@ -116,15 +117,36 @@ def _validate_gateway(gateway: Any, source: str) -> PatentAuditGateway:
     return gateway
 
 
-def load_global_audit_gateway() -> PatentAuditGateway:
-    """Load a formal gateway if provided, otherwise adapt GlobalAuditRunner."""
+def load_global_audit_gateway(
+    *,
+    browser_search: bool | None = None,
+    browser_cdp_url: str | None = None,
+    browser_user_data_dir: str | None = None,
+    browser_headed: bool | None = None,
+) -> PatentAuditGateway:
+    """Load a formal gateway or the GlobalAuditRunner adapter with browser settings."""
     errors: list[str] = []
-    try:
-        module = import_module("modules.global_audit.gateway")
-        factory = getattr(module, "get_default_gateway")
-        return _validate_gateway(factory(), "modules.global_audit.gateway")
-    except (ImportError, AttributeError, TypeError) as exc:
-        errors.append(f"gateway factory: {exc}")
+    env_browser_search = os.getenv("PATENT_SEARCH_BROWSER_SEARCH", "").strip().lower() in {
+        "1", "true", "yes", "on",
+    }
+    env_browser_headed = os.getenv("PATENT_SEARCH_BROWSER_HEADED", "").strip().lower() in {
+        "1", "true", "yes", "on",
+    }
+    browser_options_requested = (
+        browser_search is True
+        or (browser_search is None and env_browser_search)
+        or bool(browser_cdp_url or os.getenv("PATENT_SEARCH_CDP_URL"))
+        or bool(browser_user_data_dir or os.getenv("PATENT_SEARCH_USER_DATA_DIR"))
+        or browser_headed is not None
+        or env_browser_headed
+    )
+    if not browser_options_requested:
+        try:
+            module = import_module("modules.global_audit.gateway")
+            factory = getattr(module, "get_default_gateway")
+            return _validate_gateway(factory(), "modules.global_audit.gateway")
+        except (ImportError, AttributeError, TypeError) as exc:
+            errors.append(f"gateway factory: {exc}")
 
     try:
         module = import_module("modules.global_audit")
@@ -142,7 +164,16 @@ def load_global_audit_gateway() -> PatentAuditGateway:
         "TechnicalProposal", "run_global_audit", "IndependentPatentExaminer"
     )):
         from .global_audit_adapter import GlobalAuditRunnerAdapter
-        return _validate_gateway(GlobalAuditRunnerAdapter(module), "GlobalAuditRunnerAdapter")
+        return _validate_gateway(
+            GlobalAuditRunnerAdapter(
+                module,
+                browser_search=browser_search,
+                browser_cdp_url=browser_cdp_url,
+                browser_user_data_dir=browser_user_data_dir,
+                browser_headed=browser_headed,
+            ),
+            "GlobalAuditRunnerAdapter",
+        )
 
     raise AuditIntegrationError(
         "modules.global_audit is present but exposes neither get_default_gateway() "
