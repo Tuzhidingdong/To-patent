@@ -12,6 +12,9 @@ dependencies = []
 [project.optional-dependencies]
 test = ["pytest>=8.0"]
 
+[project.scripts]
+to-patent-global-audit = "modules.global_audit.cli:main"
+
 [tool.setuptools.packages.find]
 where = ["."]
 include = ["modules*"]
@@ -19,3 +22,6 @@ include = ["modules*"]
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 addopts = "-ra"
+markers = [
+  "network: optional public endpoint smoke tests; set RUN_PUBLIC_SMOKE=1 to enable",
+]

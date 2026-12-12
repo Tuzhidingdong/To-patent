@@ -41,10 +41,7 @@ class GlobalAuditRunner:
         prior_art, statuses = self.coordinator.search(query, timeout_seconds=timeout_seconds)
         matches = self.dedup_engine.compare(proposal, prior_art)
         report = self.examiner.examine(
-            proposal,
-            prior_art,
-            dedup_matches=matches,
-            search_status=statuses,
+            proposal, prior_art, dedup_matches=matches, search_status=statuses
         )
         if output_dir is not None:
             report.write_outputs(output_dir)
@@ -56,6 +53,7 @@ def run_global_audit(
     *,
     adapters: Iterable | None = None,
     timeout_seconds: float = 60.0,
+    max_results_per_provider: int = 25,
     output_dir: str | Path | None = None,
     translator=None,
     embedding_provider=None,
@@ -67,4 +65,9 @@ def run_global_audit(
     examiner = IndependentPatentExaminer(dedup)
     return GlobalAuditRunner(
         coordinator, examiner, dedup, translator=translator
-    ).run(proposal, timeout_seconds=timeout_seconds, output_dir=output_dir)
+    ).run(
+        proposal,
+        timeout_seconds=timeout_seconds,
+        max_results_per_provider=max_results_per_provider,
+        output_dir=output_dir,
+    )
