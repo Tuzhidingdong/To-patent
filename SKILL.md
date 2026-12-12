@@ -9,7 +9,23 @@ description: Evidence-traceable Chinese patent drafting, revision, independent a
 Convert technical papers and supporting materials into structured Chinese patent drafts while retaining source-page, formula, and figure traceability. This repository is a workflow scaffold and engineering toolkit; it does not provide legal advice, guarantee grantability, or autonomously complete a filing.
 
 ## CLI routing
-Run python to_patent.py with one of the modes draft, revise, audit, or submit. The current CLI is an executable router; workflow implementations are maintained behind their package boundaries.
+Run python to_patent.py with one of the modes draft, revise, audit, or submit. The root CLI forwards audit options to the global-audit module. Browser-rendered retrieval is opt-in:
+
+    python to_patent.py --mode audit --input disclosure.json --browser-search
+    python to_patent.py --mode audit --input disclosure.json --browser-search --browser-cdp-url http://127.0.0.1:9222
+
+Install the requirements from requirements.txt and Chromium using python -m playwright install chromium. Use --browser-user-data-dir PATH to launch a persistent browser profile; the default browser mode is headless. A configured HTTP proxy is applied to newly launched Chromium. An attached CDP browser retains its existing network configuration.
+
+## Patent search network configuration
+- HTTP clients read HTTP_PROXY and HTTPS_PROXY, with PATENT_SEARCH_PROXY as a universal fallback.
+- Explicit transport configuration (proxy, proxies, timeout, backend) takes precedence over environment values.
+- Set PATENT_SEARCH_HTTP_TIMEOUT to override the default HTTP request timeout.
+- HTTP transport prefers reusable httpx connection pooling and retains a stdlib urllib fallback.
+- Browser settings may use PATENT_SEARCH_CDP_URL, PATENT_SEARCH_USER_DATA_DIR, PATENT_SEARCH_HEADLESS, PATENT_SEARCH_TIMEOUT_MS, PATENT_SEARCH_SETTLE_MS, and PATENT_SEARCH_CNIPA_URL.
+- USPTO Patent Public Search requires USPTO.gov authentication; attach to a logged-in local browser session.
+
+## Search status semantics
+Only an explicit portal no-results message may produce no_results. HTTP 412, authentication pages, timeout, unavailable Playwright, and pages without structured rendered records remain portal_only/login_required/timeout/unavailable. These states are not zero-hit searches.
 
 ## Shared contracts
 All modules exchange Pydantic contracts from core/schema.py:

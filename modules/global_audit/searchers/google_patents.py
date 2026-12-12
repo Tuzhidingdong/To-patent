@@ -14,9 +14,9 @@ class GooglePatentsAdapter(SearchAdapter):
     provider = "Google Patents"
     home_url = "https://patents.google.com/"
 
-    def __init__(self, transport: HttpTransport | None = None, timeout: float = 8.0):
+    def __init__(self, transport: HttpTransport | None = None, timeout: float | None = None):
         self.transport = transport or HttpTransport()
-        self.timeout = timeout
+        self.timeout = max(0.5, float(timeout if timeout is not None else getattr(self.transport, "timeout", 8)))
 
     def search(self, query: PatentSearchQuery) -> AdapterResponse:
         started = time.monotonic()
@@ -38,6 +38,6 @@ class GooglePatentsAdapter(SearchAdapter):
                 url,
             )
         except Exception as exc:
-            return AdapterResponse(self.provider, "unavailable",
+            return AdapterResponse(self.provider, "timeout" if "timeout" in str(exc).casefold() else "unavailable",
                                    elapsed_seconds=time.monotonic() - started,
                                    error=str(exc), search_url=url)
