@@ -8,7 +8,7 @@ from docx import Document
 from docx.oxml import OxmlElement
 from docx.shared import Pt
 
-from modules.revision.engine import revise_docx
+from modules.revision.engine import _extract_claims, _read_paragraph_texts, revise_docx
 from modules.revision.models import RevisionEdit
 
 
@@ -137,3 +137,28 @@ def test_high_similarity_result_blocks_output_and_keeps_revision_log(tmp_path: P
         )
     assert not output.exists()
     assert output.with_name("blocked.revision-log.json").is_file()
+
+
+
+def test_extracts_one_independent_and_nine_dependent_claims_from_docx(tmp_path: Path):
+    source = tmp_path / "ten-claims.docx"
+    document = Document()
+    document.add_paragraph("说明书")
+    document.add_paragraph("本发明涉及一种材料制备方法。")
+    document.add_paragraph("一、权利要求书")
+    document.add_paragraph(
+        "1. 一种材料制备方法，其特征在于，包括混合和热处理步骤。"
+    )
+    for number in range(2, 11):
+        document.add_paragraph(
+            f"{number}. 根据权利要求{number - 1}所述的材料制备方法，"
+            f"其中步骤{number}包括对应的处理条件。"
+        )
+    document.save(source)
+
+    extracted = _extract_claims(_read_paragraph_texts(source))
+
+    assert len(extracted) == 10
+    assert extracted[0].startswith("1.")
+    assert extracted[1].startswith("2. 根据权利要求1所述")
+    assert extracted[-1].startswith("10. 根据权利要求9所述")
