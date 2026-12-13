@@ -689,14 +689,26 @@ class CNIPASubmitWorkflow:
                 continue
             self._click(f"application.tabs.{tab_name}")
             editor = self._locator("application.ckeditor_editor")
-            visible_editor = editor.locator(":visible").first
-            try:
-                visible_editor.wait_for(state="visible", timeout=self.timeout_ms)
-            except Exception as exc:
+            # The editor itself is the target: `:visible` on a descendant locator
+            # can never match an empty contenteditable element.
+            deadline = time.monotonic() + self.timeout_ms / 1000
+            visible_editor = None
+            while time.monotonic() < deadline:
+                for index in range(editor.count()):
+                    candidate = editor.nth(index)
+                    if candidate.is_visible():
+                        visible_editor = candidate
+                        break
+                if visible_editor is not None:
+                    break
+                remaining_ms = int((deadline - time.monotonic()) * 1000)
+                if remaining_ms > 0:
+                    self.page.wait_for_timeout(min(100, remaining_ms))
+            if visible_editor is None:
                 raise RuntimeError(
                     f"CKEditor tab {tab_name!r} did not expose a visible .ck-content.editor1 "
                     f"within {self.timeout_ms} ms."
-                ) from exc
+                )
             html_content = self._ckeditor_html(tab_name)
             visible_editor.evaluate(
                 """(element, html) => {
