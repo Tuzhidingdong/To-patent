@@ -20,7 +20,7 @@ def _write_input(path: Path) -> Path:
             "根据权利要求1所述的方法，其特征在于，所述热处理在惰性气氛下进行。"
         ],
         "description_paragraphs": [
-            "本申请涉及材料制备技术领域。",
+            "[0008] 本申请涉及材料制备技术领域。",
             "所述方法包括混合前驱体并进行热处理。"
         ],
         "abstract": "本申请公开一种材料制备方法，包括混合前驱体和热处理步骤。",
@@ -50,13 +50,16 @@ def test_draft_json_compile_generates_cnipa_submission_template_and_assets(tmp_p
     prefixes = [
         match.group(1)
         for paragraph in doc.paragraphs
-        if (match := re.match(r"^\\[(\\d{4})\\]", paragraph.text))
+        if (match := re.match(r"^\[(\d{4})\]", paragraph.text))
     ]
     assert prefixes == [f"{number:04d}" for number in range(1, len(prefixes) + 1)]
 
     assert {path.name for path in (output / "ckeditor").glob("*.html")} == {
         "claims.html", "description.html", "drawings.html", "abstract.html"
     }
+    html_description = (output / "ckeditor" / "description.html").read_text(encoding="utf-8")
+    assert "[0001]" in html_description and "[0002]" in html_description
+    assert "[0008]" not in html_description
     drawing = output / "五书" / "figures" / "figure_1.jpg"
     tiff = output / "五书" / "figures" / "figure_1.tif"
     for asset in (drawing, tiff):

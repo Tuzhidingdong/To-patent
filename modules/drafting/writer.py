@@ -22,13 +22,13 @@ class CNIPAExportPackage:
 
 
 def _add_omml_formula(paragraph, formula: str) -> None:
-    from docx.oxml import OxmlElement
-    math = OxmlElement("m:oMath")
-    run = OxmlElement("m:r")
-    text = OxmlElement("m:t")
-    text.text = formula
-    run.append(text)
-    math.append(run)
+    """Append an editable Office Math formula, using structured LaTeX-to-OMML conversion."""
+    from .math_to_omml import latex_to_omml
+
+    converted = latex_to_omml(formula)
+    math = converted.find("{http://schemas.openxmlformats.org/officeDocument/2006/math}oMath")
+    if math is None:
+        raise ValueError("LaTeX converter returned no native m:oMath element.")
     paragraph._p.append(math)
 
 
@@ -67,32 +67,33 @@ def export_drawing_assets(source_path: str | Path, output_dir: str | Path, stem:
 
 
 def _make_line_art(path: Path, spec: DrawingSpec) -> Path:
+    """Render node/edge figure content as patent-style black-and-white line art."""
+    from .render_flowchart_svg import render_png
+
+    nodes = [dict(node) for node in spec.nodes]
+    if not nodes:
+        labels = list(spec.node_labels) or ["Input", "Process", "Output"]
+        nodes = [{"id": f"N{index}", "label": label} for index, label in enumerate(labels, start=1)]
+    for index, node in enumerate(nodes, start=1):
+        node.setdefault("id", f"N{index}")
+        node.setdefault("label", f"Step {index}")
+    edges = [dict(edge) for edge in spec.edges]
+    if not edges and len(nodes) > 1:
+        edges = [{"from": nodes[index]["id"], "to": nodes[index + 1]["id"]} for index in range(len(nodes) - 1)]
+    figure = {
+        "number": spec.number, "title": spec.caption,
+        "orientation": spec.orientation, "nodes": nodes, "edges": edges,
+    }
     try:
-        from PIL import Image, ImageDraw
-    except ImportError as exc:
-        raise RuntimeError("Pillow is required to create patent line drawings.") from exc
-    width, height = 1800, 1200
-    image = Image.new("1", (width, height), 1)
-    draw = ImageDraw.Draw(image)
-    margin = 150
-    labels = list(spec.node_labels) or ["Input", "Processing", "Output"]
-    count = min(max(len(labels), 1), 5)
-    box_width = min(270, (width - 2 * margin) // count - 30)
-    gap = (width - 2 * margin - count * box_width) // max(count - 1, 1)
-    y0, y1 = 440, 700
-    for index, _label in enumerate(labels[:count]):
-        x0 = margin + index * (box_width + gap)
-        x1 = x0 + box_width
-        draw.rectangle((x0, y0, x1, y1), outline=0, width=5)
-        draw.line((x0 + 24, y0 + 38, x1 - 24, y0 + 38), fill=0, width=3)
-        if index < count - 1:
-            arrow_start = (x1 + 8, (y0 + y1) // 2)
-            arrow_end = (x1 + gap - 8, (y0 + y1) // 2)
-            draw.line((arrow_start, arrow_end), fill=0, width=5)
-            draw.line((arrow_end, (arrow_end[0] - 22, arrow_end[1] - 18)), fill=0, width=5)
-            draw.line((arrow_end, (arrow_end[0] - 22, arrow_end[1] + 18)), fill=0, width=5)
-    draw.rectangle((80, 80, width - 80, height - 80), outline=0, width=3)
-    image.save(path, format="PNG", dpi=(300, 300), optimize=True)
+        render_png(figure, path)
+    except UnicodeError:
+        # Minimal CI containers may not provide a CJK font; keep the graph renderable.
+        fallback = {
+            **figure,
+            "title": f"Figure {spec.number}",
+            "nodes": [{**node, "label": f"Step {index}"} for index, node in enumerate(nodes, start=1)],
+        }
+        render_png(fallback, path)
     return path
 
 
@@ -178,7 +179,10 @@ def write_five_books(draft: PatentDraft, output_dir: str | Path, validate: bool 
     desc_doc.add_heading("具体技术方案", level=1)
     next_number = 1
     for paragraph_text in numbered_content:
-        desc_doc.add_paragraph(f"[{next_number:04d}] {paragraph_text}")
+        clean_text = re.sub(r"^\s*\[\d{4,}\]\s*", "", str(paragraph_text)).strip()
+        if not clean_text:
+            continue
+        desc_doc.add_paragraph(f"[{next_number:04d}] {clean_text}")
         next_number += 1
     for formula in draft.formulas:
         paragraph = desc_doc.add_paragraph(f"[{next_number:04d}] ")
@@ -251,7 +255,26 @@ def export_ckeditor_html_fragments(
     target = Path(output_dir)
     target.mkdir(parents=True, exist_ok=True)
     claims = "<ol>" + "".join(f"<li>{html.escape(text)}</li>" for text in draft.claims) + "</ol>"
-    description = "".join(f"<p>{html.escape(text)}</p>" for text in draft.description_paragraphs)
+    description_items = [
+        "本申请涉及的技术领域和背景技术以原始披露及检索结果为准。",
+        *list(draft.description_paragraphs),
+    ]
+    description_parts: list[str] = []
+    number = 1
+    for item in description_items:
+        clean_item = re.sub(r"^\s*\[\d{4,}\]\s*", "", str(item)).strip()
+        if clean_item:
+            description_parts.append(f"<p>[{number:04d}] {html.escape(clean_item)}</p>")
+            number += 1
+    for formula in draft.formulas:
+        description_parts.append(f"<p>[{number:04d}] {html.escape(formula)}</p>")
+        number += 1
+    for spec in draft.drawings:
+        description_parts.append(
+            f"<p>[{number:04d}] 如图{spec.number}所示，{html.escape(spec.caption)}。</p>"
+        )
+        number += 1
+    description = "".join(description_parts)
     abstract = f"<p>{html.escape(draft.abstract)}</p>"
     drawing_parts: list[str] = []
     for index, spec in enumerate(draft.drawings):

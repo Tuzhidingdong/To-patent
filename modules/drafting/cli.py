@@ -42,12 +42,26 @@ def _drawings(value: Any) -> list[DrawingSpec]:
         caption = str(item.get("caption") or item.get("title") or item.get("description") or "").strip()
         if not caption:
             raise ValueError(f"drawings[{index - 1}] is missing caption/title.")
+        raw_nodes = item.get("nodes") or []
+        raw_edges = item.get("edges") or []
+        if not isinstance(raw_nodes, list) or not isinstance(raw_edges, list):
+            raise ValueError(f"drawings[{index - 1}].nodes and edges must be arrays.")
+        if any(not isinstance(node, dict) for node in raw_nodes):
+            raise ValueError(f"drawings[{index - 1}].nodes entries must be objects.")
+        if any(not isinstance(edge, dict) for edge in raw_edges):
+            raise ValueError(f"drawings[{index - 1}].edges entries must be objects.")
         labels = item.get("node_labels")
         if labels is None:
-            labels = [node.get("label", "") for node in item.get("nodes", []) if isinstance(node, dict)]
+            labels = [node.get("label", "") for node in raw_nodes]
         if not isinstance(labels, list) or any(not str(label).strip() for label in labels):
             raise ValueError(f"drawings[{index - 1}].node_labels/nodes must contain non-empty labels.")
-        result.append(DrawingSpec(number, caption, tuple(str(label) for label in labels)))
+        orientation = str(item.get("orientation", "horizontal")).lower()
+        if orientation not in {"horizontal", "vertical"}:
+            raise ValueError(f"drawings[{index - 1}].orientation must be horizontal or vertical.")
+        result.append(DrawingSpec(
+            number, caption, tuple(str(label) for label in labels),
+            tuple(dict(node) for node in raw_nodes), tuple(dict(edge) for edge in raw_edges), orientation
+        ))
     numbers = [item.number for item in result]
     if numbers != list(range(1, len(result) + 1)):
         raise ValueError(f"Drawing numbers must be consecutive starting at 1: {numbers}")
