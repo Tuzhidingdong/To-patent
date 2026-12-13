@@ -1,58 +1,121 @@
 ---
 name: to-patent
-description: Evidence-traceable Chinese patent drafting, revision, independent audit, and CNIPA submission preparation.
+description: Evidence-traceable Agent Skill for Chinese patent drafting, DOCX revision, independent examination and CNIPA draft entry.
 ---
 
-# To-patent workflow
+# To-patent Agent Skill
 
-## Purpose
-Convert technical papers and supporting materials into structured Chinese patent drafts while retaining source-page, formula, and figure traceability. This repository is a workflow scaffold and engineering toolkit; it does not provide legal advice, guarantee grantability, or autonomously complete a filing.
+## Mission
 
-## CLI routing
-Run python to_patent.py with one of the modes draft, revise, audit, or submit. The root CLI forwards audit options to the global-audit module. Browser-rendered retrieval is opt-in:
+Use the Agent/LLM for complete source reading, technical synthesis, claim drafting and reasoning. Use scripts for deterministic document compilation, validation, file-integrity checks, prior-art retrieval and browser form operations. The source is the authority: scripts must not invent technical content, and fluent model prose is not evidence.
 
-    python to_patent.py --mode audit --input disclosure.json --browser-search
-    python to_patent.py --mode audit --input disclosure.json --browser-search --browser-cdp-url http://127.0.0.1:9222
+Four modes: `draft`, `revise`, `audit`, `submit`. Install requirements with `python -m pip install -r requirements.txt`; install Playwright Chromium with `python -m playwright install chromium`.
 
-Install the requirements from requirements.txt and Chromium using python -m playwright install chromium. Use --browser-user-data-dir PATH to launch a persistent browser profile; the default browser mode is headless. A configured HTTP proxy is applied to newly launched Chromium. An attached CDP browser retains its existing network configuration.
+## SOP 1 — Paper + SI → patent
 
-## Patent search network configuration
-- HTTP clients read HTTP_PROXY and HTTPS_PROXY, with PATENT_SEARCH_PROXY as a universal fallback.
-- Explicit transport configuration (proxy, proxies, timeout, backend) takes precedence over environment values.
-- Set PATENT_SEARCH_HTTP_TIMEOUT to override the default HTTP request timeout.
-- HTTP transport prefers reusable httpx connection pooling and retains a stdlib urllib fallback.
-- Browser settings may use PATENT_SEARCH_CDP_URL, PATENT_SEARCH_USER_DATA_DIR, PATENT_SEARCH_HEADLESS, PATENT_SEARCH_TIMEOUT_MS, PATENT_SEARCH_SETTLE_MS, and PATENT_SEARCH_CNIPA_URL.
-- USPTO Patent Public Search requires USPTO.gov authentication; attach to a logged-in local browser session.
+1. **Read every source.** Inspect the full paper PDF and all SI files, including methods, tables, captions, supplementary figures and appendices. Record source hashes, exact page/section/table/figure/equation anchors and publication dates. Do not draft from the abstract alone.
+2. **Extract claimable implementation.** Separate concrete compositions, materials, apparatus structures, manufacturing/process/method steps, parameter ranges and control logic from scientific mechanisms, hypotheses, energy/kinetic explanations and observed effects. Mechanisms can explain technical effects but are not claimable implementation by themselves.
+3. **Prior-art search before final claims.** Search available CN, WO, US, EP, JP and KR sources; use browser adapters for interactive/login portals. Compare feature-by-feature and preserve publication dates, sources and query scope. Timeout, login-required and unavailable providers must never be reported as zero hits.
+4. **Agent writes `draft.json`.** Include `title`, `claims`, `description_paragraphs`, `abstract`, `formulas`, `drawings`, and `evidence_ledger`. Map every material claim feature to an exact source file and verifiable page/figure/table/paragraph anchor. State unsupported details as limitations; do not fabricate parameter ranges or experimental results.
+5. **Compile and validate.**
+   ```powershell
+   python to_patent.py --mode draft --draft-json .\draft.json --output-dir .\case-output
+   ```
+   Inspect `compiler-report.json`, all five DOCX outputs, validation report, four CKEditor fragments, JPG/TIF dimensions and DPI, formulas and figure references, the preserved evidence ledger, and the CNIPA template. Resolve all errors and visually review the rendered documents.
+6. **Human release gate.** Obtain inventor/agent confirmation of claim support, enablement, prior-art coverage, publication dates, ownership, IPC and filing readiness. A structural PASS is not a legal opinion.
 
-## Search status semantics
-Only an explicit portal no-results message may produce no_results. HTTP 412, authentication pages, timeout, unavailable Playwright, and pages without structured rendered records remain portal_only/login_required/timeout/unavailable. These states are not zero-hit searches.
+For a conservative script-generated initial plan (not an Agent-authored final draft):
+```powershell
+python to_patent.py --mode draft --paper .\paper.pdf --si .\SI.pdf --output-dir .\plan-output
+```
 
-## Shared contracts
-All modules exchange Pydantic contracts from core/schema.py:
-- EvidenceLedger: paper page/formula/figure anchors mapped to patent technical features.
-- PriorArtRecord: global patent search hit and feature-level conflict information.
-- AuditReport: novelty, inventiveness, utility, duplicate-rate, heuristic score, and blocking items.
-- SubmissionState: CNIPA submission progress, uploaded files, and explicit human handoff.
+## SOP 2 — Loss-preserving patent revision
 
-Use model_dump(mode="json") for JSON payloads and model_json_schema() to export the JSON Schema definition.
+1. Read the source DOCX and identify exact text changes. Do not reconstruct/re-render the whole source document from extracted text.
+2. Create `edits.json` entries with exact `before`, `after`, `reason`; add `paragraph_index` and `occurrence` if needed to disambiguate.
+3. Execute:
+   ```powershell
+   python to_patent.py --mode revise --source .\source.docx --output .\revised.docx --edits-json .\edits.json
+   ```
+4. Inspect the revision log and integrity map. Untouched package parts, styles, footers/sections, bookmarks, OMML subtrees, paragraph structure and numbering must remain intact. Never overwrite the source DOCX.
+5. Require duplicate search and claim-support review for **100% of extracted claims**. Compare every revised claim feature against the description/evidence ledger; inspect all high-similarity results, incomplete providers and terminology/antecedent-basis changes. Failed integrity, search or support gates block release.
 
-## Module boundaries
-- modules/drafting/: PDF extraction, equations, flowchart rendering, DOCX rendering and package assembly.
-- modules/revision/: versioned output paths and append-only revision history.
-- modules/global_audit/: independent review and prior-art audit orchestration.
-- modules/cnipa_submit/: submission checklist/state tracking. Actual portal submission must remain gated by human approval.
+## SOP 3 — Independent examination
 
-## Evidence and legal-quality rules
-1. Do not invent page numbers, formula identifiers, figure numbers, patent publications, claims, or search results.
-2. Mark unsupported technical details as requiring inventor confirmation; do not silently fill gaps.
-3. Similarity and grant-probability values are heuristic metadata, not legal conclusions.
-4. Treat published papers and public disclosures as potential novelty-impacting prior art; preserve exact publication dates.
-5. Any CNIPA electronic submission, signature, applicant identity, fee, or declaration action requires an authorized human operator.
+1. **Isolate context.** Start a fresh reviewer session without the drafting conversation, author rationale, preferred conclusion or internal claim strategy. Provide only the disclosure, claims and source documents required for examination.
+2. Prepare neutral `disclosure.json` input describing the technical proposal.
+3. Run:
+   ```powershell
+   python to_patent.py --mode audit --input .\disclosure.json --output .\audit-output --browser-search
+   ```
+4. Produce a three-step inventive-step opinion: (i) select the closest prior art and establish its date/technical field; (ii) identify distinguishing features and formulate the objective technical problem without importing the claimed solution; (iii) explain whether the skilled person would have arrived at the proposed solution from the cited prior art and common general knowledge. Separately report novelty, claim support, industrial applicability and evidence gaps.
+5. Record search-provider coverage, exact publication dates, citations, uncertainty and missing full texts. Heuristic metrics are screening metadata, not legal conclusions.
 
-## Validation
-Install requirements.txt, then run:
+## SOP 4 — CNIPA draft entry
 
-    pytest core/
-    pytest tests/
+1. Use a separate local work directory and browser profile for each application. Copy the compiled output into the case folder and replace all `TODO_REQUIRED` applicant, inventor and contact values in `cnipa_submission.template.json`. Confirm applicant identity, address, contact and IPC details with the authorized operator. Keep all identity data out of Git.
+2. Start Edge/Chrome with an isolated profile and CDP 9223:
+   ```powershell
+   msedge.exe --remote-debugging-port=9223 --user-data-dir="D:\CNIPA\case-001-profile"
+   ```
+   Log in and complete identity verification manually. Attach to the session:
+   ```powershell
+   python to_patent.py --mode submit --config .\cnipa_submission.template.json --cdp-endpoint http://127.0.0.1:9223 --selectors .\modules\cnipa_submit\selectors\cnipa_real_selectors.json --work-dir .\cnipa-run
+   ```
+3. **Dry-run is the default.** Prefill the form and CKEditor tabs, upload/validate configured drawings, inspect preflight and save a draft. Review screenshots, validation output, state checkpoint and all portal fields.
+4. Hand the browser to the human for final review and filing. Never automate formal submit, signature, payment, declaration or confirmation of applicant intent. `--live` continues only the guarded draft-save/manual-handoff workflow; it does not authorize unattended filing.
+5. Store state/screenshots/private config/browser profiles locally with access controls. Never commit passwords, cookies, identity numbers or private browser profiles.
 
-Third-party vendored files and their original licenses are listed in NOTICE.md.
+## Network configuration quick reference
+
+### EPO OPS OAuth
+
+```powershell
+$env:EPO_OPS_KEY = "..."
+$env:EPO_OPS_SECRET = "..."
+```
+Both are required. Without them the adapter reports `requires_credentials`, not a successful no-hit search.
+
+### Proxy
+
+```powershell
+$env:HTTPS_PROXY = "http://127.0.0.1:7890"
+$env:HTTP_PROXY = "http://127.0.0.1:7890"
+$env:PATENT_SEARCH_PROXY = "http://127.0.0.1:7890"
+$env:PATENT_SEARCH_HTTP_TIMEOUT = "30"
+```
+Explicit transport config takes precedence. Do not commit proxy credentials or secrets.
+
+### CDP / browser
+
+- Search and revision: `--browser-cdp-url http://127.0.0.1:9223` or `PATENT_SEARCH_CDP_URL`.
+- CNIPA submit: `--cdp-endpoint http://127.0.0.1:9223`.
+- Persistent browser alternative: `--browser-user-data-dir PATH` / `--user-data-dir PATH`.
+- Other settings: `PATENT_SEARCH_USER_DATA_DIR`, `PATENT_SEARCH_HEADLESS`, `PATENT_SEARCH_TIMEOUT_MS`, `PATENT_SEARCH_SETTLE_MS`, `PATENT_SEARCH_CNIPA_URL`.
+- CDP attaches to an existing browser and retains its current proxy/network configuration.
+
+## Outputs and contracts
+
+- `draft.input.json`: source JSON preserved byte-for-byte.
+- `evidence-ledger.json`: supplied evidence ledger; missing anchors are not inferred.
+- `五书/`: five DOCX books and validation report.
+- `ckeditor/`: four HTML snippets (`claims`, `description`, `drawings`, `abstract`).
+- `cnipa_submission.template.json`: CKEditor paths and drawing assets relative to the template.
+- `compiler-report.json`: input hash and artifact paths.
+- Shared typed contracts are in `core/schema.py`: EvidenceLedger, PriorArtRecord, AuditReport and SubmissionState.
+
+Run `pytest core/ tests/ -m "not network"`.
+
+## Absolute safety red lines
+
+1. No fabricated experiments, embodiments, numerical ranges, source-page anchors, formula/figure IDs, citations, publication dates, prior-art hits or applicant/inventor details.
+2. Never promote a scientific mechanism into a technical feature or claim without a disclosed implementation.
+3. Never interpret timeout, authentication, unavailable portal, absent full text or missing browser dependencies as a successful zero-result search.
+4. Never overwrite the source DOCX or bypass integrity, full-claim support or duplicate-risk gates.
+5. Never send OAuth secrets, proxy credentials, passwords, cookies, identity numbers or private browser profiles to the model or repository.
+6. No unattended CNIPA formal submission, signature, payment, declaration or applicant-intent confirmation. Dry-run is default; final filing is a human action.
+7. This is a drafting and technical screening aid, not legal advice or a grant guarantee. A qualified patent professional must approve filing readiness.
+
+## Upstream attribution
+
+See `NOTICE.md` for file-level attribution and licenses. Do not copy code from a reviewed source without a compatible license.

@@ -104,6 +104,9 @@ class DrawingSpec:
     number: int
     caption: str
     node_labels: tuple[str, ...] = ()
+    nodes: tuple[dict[str, Any], ...] = ()
+    edges: tuple[dict[str, Any], ...] = ()
+    orientation: str = "horizontal"
 
 
 @dataclass

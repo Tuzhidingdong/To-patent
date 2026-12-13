@@ -25,7 +25,7 @@ def build_parser() -> argparse.ArgumentParser:
         add_help=False,
     )
     parser.add_argument("--mode", required=True, choices=tuple(MODES), help="Workflow mode")
-    parser.add_argument("--version", action="version", version="to-patent 0.3.0")
+    parser.add_argument("--version", action="version", version="to-patent 0.1.0")
     return parser
 
 
