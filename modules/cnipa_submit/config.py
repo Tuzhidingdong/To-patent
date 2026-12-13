@@ -23,13 +23,13 @@ DEFAULT_APPLICANT_FIELD_SPECS = {
     "id_number": {"labels": ["证件号码", "证件号", "身份证号码", "身份证号"]},
     "residence": {"labels": ["经常居所地"], "type": "select"},
     "province_city": {"labels": ["省/市", "省市"], "type": "select"},
-    "street_address": {"labels": ["街道门牌", "申请人地址", "地址"]},
+    "street_address": {"labels": ["街道门牌"]},
     "postal_code": {"labels": ["邮政编码", "邮编"]},
     "email": {"labels": ["电子邮箱", "邮箱"]},
     "phone": {"labels": ["电话", "联系电话", "手机号码"]},
     # Backward-compatible fields used by earlier local configs.
     "unified_social_credit_code": {"labels": ["统一社会信用代码", "社会信用代码"]},
-    "address": {"labels": ["申请人地址", "街道门牌", "地址"]},
+    "address": {"labels": ["申请人地址", "地址"]},
 }
 
 DEFAULT_INVENTOR_FIELD_SPECS = {
