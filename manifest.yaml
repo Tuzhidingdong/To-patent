@@ -1,15 +1,37 @@
 name: to-patent
 version: 0.1.0
+release: v0.1.0
 language: zh-CN
+type: agent-skill
 entrypoint: python to_patent.py
+runtime:
+  python: ">=3.10"
+  install: python -m pip install -r requirements.txt
 modes:
-  - draft
-  - revise
-  - audit
-  - submit
-contracts:
-  - EvidenceLedger
-  - PriorArtRecord
-  - AuditReport
-  - SubmissionState
-python: ">=3.10"
+  draft:
+    module: modules.drafting.cli
+    capabilities: [paper-and-si-planning, deterministic-draft-json-compilation]
+    options: [--paper, --si, --draft-json, --output-dir]
+    outputs: [five-docx-books, native-omml, monochrome-300-dpi-jpg-tif, ckeditor-four-tab-html, cnipa-submission-template]
+  revise:
+    module: modules.revision.cli
+    capabilities: [loss-preserving-docx-edits, incremental-prior-art-search, full-claim-support-audit]
+  audit:
+    module: modules.global_audit.cli
+    capabilities: [independent-global-prior-art-search, three-step-inventive-step-review]
+  submit:
+    module: modules.cnipa_submit.cli
+    capabilities: [cnipa-form-prefill, preflight, draft-save, human-handoff]
+    defaults:
+      dry_run: true
+      unattended_formal_submission: false
+contracts: [EvidenceLedger, PriorArtRecord, AuditReport, SubmissionState]
+network:
+  epo_ops_env: [EPO_OPS_KEY, EPO_OPS_SECRET]
+  proxy_env: [HTTPS_PROXY, HTTP_PROXY, PATENT_SEARCH_PROXY]
+  cdp_default_port: 9223
+safety:
+  no_fabricated_evidence: true
+  no_source_docx_overwrite: true
+  no_unattended_cnipa_submit: true
+  human_review_required: true
