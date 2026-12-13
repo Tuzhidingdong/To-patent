@@ -123,7 +123,7 @@ def test_ckeditor_mode_fills_tabs_sets_abstract_figure_and_saves_without_refresh
     events = page.evaluate("window.actionEvents")
     assert events.index("applicant-added") < events.index("fee-checked")
     state = json.loads((tmp_path / "state.json").read_text(encoding="utf-8"))
-    assert state["current_step"] == "draft_saved"
+    assert state["current_step"] == "preflight_completed"
     assert set(state["uploaded_documents"]) == {"claims", "description", "drawings", "abstract"}
     assert state["uploaded_drawings"] == ["fig-1"]
 
@@ -413,7 +413,7 @@ def test_optional_ipc_and_immediate_save_prompt_close_without_success_marker(
     assert page.locator("input[placeholder='请输入联系人电话']").input_value() == "13800000000"
     assert page.locator("input[placeholder='请输入联系人邮箱']").input_value() == "test@example.invalid"
     state = json.loads((tmp_path / "state.json").read_text(encoding="utf-8"))
-    assert state["current_step"] == "draft_saved"
+    assert state["current_step"] == "preflight_completed"
 
 
 def test_ckeditor_waits_for_delayed_visible_editor(page, tmp_path):
@@ -527,6 +527,7 @@ def test_default_modal_mapping_fills_extended_applicant_and_inventor_fields(page
     result = workflow.run()
 
     assert result["status"] == "draft_saved_dry_run"
+    assert page.evaluate("window.savedApplicants")[0]["postal_code"] == "100000"
     assert page.evaluate("window.savedApplicantsExtended") == [{
         "english_name": "Example Applicant Ltd.",
         "country_or_region": "中国",
