@@ -1037,9 +1037,24 @@ class CNIPASubmitWorkflow:
         self._wait_visible("application.application_form")
         application_number_selector = self._optional_selector("application.application_number")
         if application_number_selector:
-            self.page.locator(application_number_selector).first.wait_for(
-                state="attached", timeout=self.timeout_ms
-            )
+            application_number = self.page.locator(application_number_selector).first
+            application_number.wait_for(state="attached", timeout=self.timeout_ms)
+            deadline = time.monotonic() + self.timeout_ms / 1000
+            assigned_number = ""
+            while time.monotonic() < deadline:
+                assigned_number = str(application_number.evaluate(
+                    "(el) => el.value || el.getAttribute('value') || "
+                    "el.getAttribute('data-value') || el.textContent || ''"
+                )).strip()
+                if assigned_number:
+                    break
+                self.page.wait_for_timeout(100)
+            if not assigned_number:
+                raise TimeoutError(
+                    "The application form opened from the list, but configured "
+                    "application.application_number (dianzisqajbh) stayed empty; "
+                    "refusing to fill an unbound application."
+                )
         self.state.mark_step("application_opened", self.state_path)
 
     def _handle_nonfinal_human_gates(self) -> None:

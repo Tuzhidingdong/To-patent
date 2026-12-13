@@ -80,6 +80,18 @@ def make_workflow(page, config, tmp_path, selectors_path=SELECTORS):
     )
 
 
+def test_list_entry_refuses_to_continue_without_allocated_application_number(page, tmp_path):
+    _, config_path = make_case(tmp_path, fee_reduction=False)
+    loaded = load_submission_config(config_path)
+    page.locator("#new-application-from-list").click()
+    page.locator("input[name='dianzisqajbh']").evaluate("(el) => { el.value = ''; }")
+    workflow = make_workflow(page, loaded, tmp_path)
+    workflow.timeout_ms = 300
+
+    with pytest.raises(TimeoutError, match="dianzisqajbh.*stayed empty"):
+        workflow._open_application()
+
+
 def test_ckeditor_mode_fills_tabs_sets_abstract_figure_and_saves_without_refresh(page, tmp_path):
     config, config_path = make_case(tmp_path)
     loaded = load_submission_config(config_path)
