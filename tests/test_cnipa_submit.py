@@ -87,6 +87,7 @@ def test_list_entry_refuses_to_continue_without_allocated_application_number(pag
     page.locator("input[name='dianzisqajbh']").evaluate("(el) => { el.value = ''; }")
     workflow = make_workflow(page, loaded, tmp_path)
     workflow.timeout_ms = 300
+    workflow.state.mark_step("application_opened", workflow.state_path)
 
     with pytest.raises(TimeoutError, match="dianzisqajbh.*stayed empty"):
         workflow._open_application()
