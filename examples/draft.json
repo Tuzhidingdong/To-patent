@@ -10,16 +10,36 @@
   ],
   "abstract": "本申请公开一种材料制备方法，包括将前驱体混合形成混合物，并对混合物进行热处理以获得目标材料。",
   "formulas": [
-    "E = h\\\\nu"
+    "E = h\\nu"
   ],
   "drawings": [
     {
       "number": 1,
       "caption": "材料制备方法流程示意图",
-      "node_labels": [
-        "前驱体混合",
-        "热处理",
-        "目标材料"
+      "orientation": "horizontal",
+      "nodes": [
+        {
+          "id": "N1",
+          "label": "前驱体混合"
+        },
+        {
+          "id": "N2",
+          "label": "热处理"
+        },
+        {
+          "id": "N3",
+          "label": "目标材料"
+        }
+      ],
+      "edges": [
+        {
+          "from": "N1",
+          "to": "N2"
+        },
+        {
+          "from": "N2",
+          "to": "N3"
+        }
       ]
     }
   ],

@@ -29,7 +29,7 @@ python to_patent.py --mode draft --draft-json .\draft.json --output-dir .\case-o
 
 This route is for an Agent that has already read the complete paper and SI, synthesized claimable technical features, and authored a structured JSON draft. It performs no source reading or network search and does not silently rewrite claim wording.
 
-Required JSON fields: `title`, `claims`, `description_paragraphs`, `abstract`, `drawings`, and `evidence_ledger`. `formulas` is an optional array (use `[]` when none). Text arrays accept strings or objects with a `text`, `latex`, or `content` field. Figure entries accept `number`, `caption`/ `title`, and `node_labels` or `nodes`. See [examples/draft.json](examples/draft.json).
+Required JSON fields: `title`, `claims`, `description_paragraphs`, `abstract`, `drawings`, and `evidence_ledger`. `formulas` is an optional array (use `[]` when none). Text arrays accept strings or objects with a `text`, `latex`, or `content` field. Figure entries accept `number`, `caption`/`title`, `orientation`, `nodes` (each with an id and label), `edges` (from/to node IDs), or simplified `node_labels`. See [examples/draft.json](examples/draft.json).
 
 The compiler emits `五书/` (five DOCX books and validation report), `五书/figures/` (300-DPI monochrome PNG preview, JPG and TIFF), `ckeditor/` (four clean HTML fragments), `evidence-ledger.json`, the original JSON copy, `compiler-report.json`, and `cnipa_submission.template.json`. The submission template uses relative paths and CKEditor mode; replace all `TODO_REQUIRED` applicant/inventor/contact values before use.
 

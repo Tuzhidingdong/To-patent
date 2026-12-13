@@ -28,7 +28,13 @@ def _write_input(path: Path) -> Path:
         "drawings": [{
             "number": 1,
             "caption": "制备流程示意图",
-            "node_labels": ["前驱体混合", "热处理", "目标材料"]
+            "orientation": "horizontal",
+            "nodes": [
+                {"id": "N1", "label": "前驱体混合"},
+                {"id": "N2", "label": "热处理"},
+                {"id": "N3", "label": "目标材料"}
+            ],
+            "edges": [{"from": "N1", "to": "N2"}, {"from": "N2", "to": "N3"}]
         }],
         "evidence_ledger": [{"id": "E001", "source_file": "paper.pdf", "source_locator": "p. 2"}]
     }
