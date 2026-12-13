@@ -4,11 +4,14 @@ The workflow saves drafts only. It never clicks the formal-submit or payment con
 """
 from __future__ import annotations
 
+import base64
 import json
 import re
+import time
 from pathlib import Path
 from typing import Any, Callable
 
+from .config import DEFAULT_APPLICANT_FIELD_SPECS, DEFAULT_INVENTOR_FIELD_SPECS
 from .state import SubmissionState
 
 
@@ -35,7 +38,7 @@ class CNIPASubmitWorkflow:
         *,
         dry_run: bool = True,
         hitl_handler: HitlHandler | None = None,
-        timeout_ms: int = 8000,
+        timeout_ms: int = 20_000,
     ):
         self.page = page
         self.config = config
@@ -76,9 +79,22 @@ class CNIPASubmitWorkflow:
         self._handle_nonfinal_human_gates()
         self._upload_drawings()
         self._handle_nonfinal_human_gates()
-        self._run_preflight()
-        self._handle_nonfinal_human_gates()
-        self._save_draft()
+        preview_before_save = bool(
+            self._profile_value(
+                "application.preview_before_save",
+                default=self.config.get("preview_before_save", False),
+            )
+        )
+        if preview_before_save:
+            self._run_preflight()
+            self._handle_nonfinal_human_gates()
+            self._save_draft()
+        else:
+            # CNIPA's preview route may replace the application SPA and detach its footer.
+            # Saving first preserves the draft even when preview navigates to /gjsq/yulan.
+            self._save_draft()
+            self._handle_nonfinal_human_gates()
+            self._run_preflight()
         self._handle_nonfinal_human_gates()
         self._screenshot("draft-saved")
 
@@ -313,23 +329,17 @@ class CNIPASubmitWorkflow:
             if isinstance(labels, list):
                 return [str(label) for label in labels]
         defaults = {
-            "applicant_fields": {
-                "name": ["申请人名称", "申请人姓名", "名称"],
-                "unified_social_credit_code": ["统一社会信用代码", "社会信用代码"],
-                "address": ["申请人地址", "地址"],
-                "postal_code": ["邮政编码", "邮编"],
-            },
-            "inventor_fields": {
-                "name": ["发明人姓名", "发明人", "姓名"],
-                "id_number": ["身份证号码", "身份证号", "证件号码"],
-            },
+            "applicant_fields": DEFAULT_APPLICANT_FIELD_SPECS,
+            "inventor_fields": DEFAULT_INVENTOR_FIELD_SPECS,
             "contact_fields": {
-                "name": ["联系人", "联系人姓名", "姓名"],
-                "phone": ["联系电话", "手机号码", "电话"],
-                "email": ["联系邮箱", "电子邮箱", "邮箱"],
+                "name": {"labels": ["联系人", "联系人姓名", "姓名"]},
+                "phone": {"labels": ["联系电话", "手机号码", "电话"]},
+                "email": {"labels": ["联系邮箱", "电子邮箱", "邮箱"]},
             },
         }
-        return list(defaults.get(group_name, {}).get(field_name, []))
+        default_spec = defaults.get(group_name, {}).get(field_name, {})
+        labels = default_spec.get("labels", []) if isinstance(default_spec, dict) else []
+        return [str(label) for label in labels]
 
     def _choose_dropdown_option(
         self, select_control: Any, value: Any, group_name: str, field_name: str
@@ -552,8 +562,18 @@ class CNIPASubmitWorkflow:
                 for field_name, value in record.items():
                     if value is None or value == "":
                         continue
+                    field_spec = field_selectors.get(field_name)
+                    if field_spec is None:
+                        defaults = (
+                            DEFAULT_APPLICANT_FIELD_SPECS
+                            if group_name == "applicant_fields"
+                            else DEFAULT_INVENTOR_FIELD_SPECS
+                            if group_name == "inventor_fields"
+                            else {}
+                        )
+                        field_spec = defaults.get(field_name)
                     self._fill_labeled_dialog_field(
-                        form, group_name, field_name, field_selectors.get(field_name), value
+                        form, group_name, field_name, field_spec, value
                     )
                 self._save_modal_record(dialog, modal_spec, modal_name)
             return
@@ -669,13 +689,16 @@ class CNIPASubmitWorkflow:
                 continue
             self._click(f"application.tabs.{tab_name}")
             editor = self._locator("application.ckeditor_editor")
-            visible = [editor.nth(i) for i in range(editor.count()) if editor.nth(i).is_visible()]
-            if not visible:
+            visible_editor = editor.locator(":visible").first
+            try:
+                visible_editor.wait_for(state="visible", timeout=self.timeout_ms)
+            except Exception as exc:
                 raise RuntimeError(
-                    f"CKEditor tab {tab_name!r} opened but no visible .ck-content.editor1 element exists."
-                )
+                    f"CKEditor tab {tab_name!r} did not expose a visible .ck-content.editor1 "
+                    f"within {self.timeout_ms} ms."
+                ) from exc
             html_content = self._ckeditor_html(tab_name)
-            visible[0].evaluate(
+            visible_editor.evaluate(
                 """(element, html) => {
                     element.innerHTML = html;
                     element.dispatchEvent(new InputEvent('input', {
@@ -744,61 +767,207 @@ class CNIPASubmitWorkflow:
                         messages.append(value)
         return messages
 
+    def _find_visible_dialog(self, selector: str, title: str | None = None) -> Any | None:
+        dialogs = self.page.locator(selector)
+        expected_title = self._normalize_label(title) if title else None
+        title_selector = self._profile_value(
+            "application.save_dialog_title_selector",
+            default=".el-dialog__title, .gs-dialog-title, .dialog-title, "
+            ".el-message-box__title, h1, h2, h3, h4",
+        )
+        for index in range(dialogs.count()):
+            candidate = dialogs.nth(index)
+            if not candidate.is_visible():
+                continue
+            if expected_title:
+                title_nodes = candidate.locator(str(title_selector))
+                observed = [
+                    title_nodes.nth(i).inner_text().strip()
+                    for i in range(title_nodes.count())
+                    if title_nodes.nth(i).inner_text().strip()
+                ]
+                if not observed:
+                    body_lines = [
+                        line.strip() for line in candidate.inner_text().splitlines()
+                        if line.strip()
+                    ]
+                    observed = body_lines[:1]
+                if not any(
+                    self._normalize_label(value) == expected_title for value in observed
+                ):
+                    continue
+            return candidate
+        return None
+
+    def _is_preview_route(self) -> bool:
+        pattern = self._profile_value(
+            "application.preview_url_pattern",
+            default=r"/gjsq/yulan(?:[/?#]|$)",
+        )
+        try:
+            return bool(re.search(str(pattern), str(self.page.url), flags=re.IGNORECASE))
+        except re.error:
+            return str(pattern) in str(self.page.url)
+
+    def _return_from_preview(self) -> None:
+        return_selector = self._optional_selector("application.preview_return")
+        if return_selector:
+            back = self.page.locator(return_selector).first
+        else:
+            back = None
+        if back is not None and back.count() and back.is_visible():
+            back.click()
+        else:
+            try:
+                self.page.go_back(wait_until="domcontentloaded", timeout=self.timeout_ms)
+            except Exception as exc:
+                raise RuntimeError(
+                    "CNIPA preview page was opened, but neither a configured return action "
+                    "nor browser history could restore the application."
+                ) from exc
+        self._wait_visible("application.save_container")
+        deadline = time.monotonic() + min(max(self.timeout_ms / 1000, 1.0), 5.0)
+        while self._is_preview_route() and time.monotonic() < deadline:
+            self.page.wait_for_timeout(100)
+        if self._is_preview_route():
+            raise TimeoutError("CNIPA preview return action did not leave the preview route.")
+
     def _run_preflight(self) -> None:
-        if self.state.has_step("preflight_completed"):
+        if self.state.has_step("preflight_completed") or self.state.has_step("preflight_failed"):
             return
-        self._click_text("application.save_container", "预 览")
-        self.page.wait_for_timeout(250)
+        preview_text = str(self._profile_value("application.preview_text", default="预 览"))
+        self._click_text("application.save_container", preview_text)
+        original_url = str(self.page.url)
+        route_deadline = time.monotonic() + min(max(self.timeout_ms / 1000, 0.5), 2.0)
+        while not self._is_preview_route() and str(self.page.url) == original_url:
+            if time.monotonic() >= route_deadline:
+                break
+            self.page.wait_for_timeout(100)
+        self.page.wait_for_timeout(200)
         errors = self._read_preview_errors()
+        if self._is_preview_route():
+            # Capture the preview route before navigating back; its DOM may replace the
+            # application SPA and detach footer.pt-footer completely.
+            self._screenshot("preview-validation")
+            self._return_from_preview()
+        elif errors:
+            self._screenshot("preview-validation")
         if errors:
             self.state.preflight_result = "；".join(errors)
             self.state.mark_step("preflight_failed", self.state_path, errors=errors)
-            raise CNIPAValidationError("CNIPA preview validation failed: " + "；".join(errors))
+            return
         self.state.preflight_result = "已点击预览；未发现 .el-message--error 或 .el-form-item__error。"
         self.state.mark_step("preflight_completed", self.state_path)
+
+    def _save_success_visible(self) -> bool:
+        success_selector = (
+            self._optional_selector("application.save_success")
+            or ".el-message.el-message--success, .el-message--success"
+        )
+        notices = self.page.locator(success_selector)
+        for index in range(notices.count()):
+            notice = notices.nth(index)
+            if notice.is_visible() and "成功" in notice.inner_text():
+                return True
+        return self._is_visible("application.draft_saved")
 
     def _save_draft(self) -> None:
         if self.state.has_step("draft_saved"):
             return
-        self._click_text("application.save_container", "保 存")
         application_selectors = self.selectors.get("application", {})
+        save_text = str(self._profile_value("application.save_text", default="保 存"))
         save_dialog_selector = self._optional_selector("application.save_dialog") or (
             ".el-dialog__wrapper.new-gs-message-box.gs-dialog.gs-dialog-confirm, "
             ".el-dialog__wrapper.gs-dialog"
         )
-        save_dialog_title = application_selectors.get("save_dialog_title") or "提示"
-        dialog = self._wait_for_visible_dialog(
-            save_dialog_selector, title=str(save_dialog_title)
-        )
-        no_refresh_text = application_selectors.get("save_no_refresh_text", "保存不刷新")
-        no_refresh = dialog.get_by_text(no_refresh_text, exact=True)
-        if no_refresh.count() == 0:
-            raise RuntimeError("Save dialog does not expose the expected '保存不刷新' option.")
-        no_refresh.first.click()
+        save_dialog_title = str(application_selectors.get("save_dialog_title") or "提示")
+        baseline_errors = set(self._read_preview_errors())
+        self._click_text("application.save_container", save_text)
 
-        # Some CNIPA prompts close immediately after "保存不刷新"; a second confirmation
-        # is optional and must not be required by a production profile.
-        confirm_text = application_selectors.get("save_dialog_confirm_text")
-        if isinstance(confirm_text, str) and confirm_text.strip():
-            confirm = dialog.get_by_text(confirm_text, exact=True)
-            if confirm.count() == 0:
-                confirm = dialog.locator("button").filter(has_text=confirm_text)
-            if confirm.count():
+        # CNIPA deployments differ: some show the titled "提示" modal, others save
+        # immediately and emit a success toast, while a few provide no toast at all.
+        probe_ms = min(max(self.timeout_ms, 500), 2000)
+        deadline = time.monotonic() + probe_ms / 1000
+        dialog = None
+        toast_success = False
+        while time.monotonic() < deadline:
+            dialog = self._find_visible_dialog(save_dialog_selector, save_dialog_title)
+            if dialog is not None:
+                break
+            if self._save_success_visible():
+                toast_success = True
+                break
+            new_errors = [value for value in self._read_preview_errors() if value not in baseline_errors]
+            if new_errors:
+                raise RuntimeError("CNIPA draft save reported an error: " + "；".join(new_errors))
+            self.page.wait_for_timeout(100)
+
+        save_mode = "success_toast" if toast_success else "no_error_after_save"
+        if dialog is not None:
+            no_refresh_text = str(application_selectors.get("save_no_refresh_text") or "保存不刷新")
+            no_refresh = dialog.get_by_text(no_refresh_text, exact=True)
+            if no_refresh.count() == 0:
+                no_refresh = dialog.locator("button").filter(has_text=no_refresh_text)
+            if no_refresh.count() == 0:
+                raise RuntimeError("CNIPA save prompt titled '提示' has no '保存不刷新' action.")
+            no_refresh.first.click()
+            save_mode = no_refresh_text
+
+            confirm_text = application_selectors.get("save_dialog_confirm_text")
+            if isinstance(confirm_text, str) and confirm_text.strip():
+                confirm = dialog.get_by_text(confirm_text, exact=True)
+                if confirm.count() == 0:
+                    confirm = dialog.locator("button").filter(has_text=confirm_text)
                 for index in range(confirm.count()):
                     candidate = confirm.nth(index)
                     if candidate.is_visible():
                         candidate.click()
                         break
-        dialog.wait_for(state="hidden", timeout=self.timeout_ms)
-        saved_selector = self._optional_selector("application.draft_saved")
-        if saved_selector:
-            self._wait_visible("application.draft_saved")
-        self.state.mark_step("draft_saved", self.state_path, save_mode=no_refresh_text)
+            try:
+                dialog.wait_for(state="hidden", timeout=min(max(self.timeout_ms, 1000), 3000))
+            except Exception:
+                if not self._save_success_visible():
+                    raise TimeoutError(
+                        "CNIPA save prompt remained visible after selecting '保存不刷新'."
+                    )
+        else:
+            # The portal may intentionally close without a toast. The polling window
+            # above is the bounded opportunity to observe a modal, toast, or error.
+            save_mode = "success_toast" if toast_success else "no_error_after_save"
+
+        new_errors = [value for value in self._read_preview_errors() if value not in baseline_errors]
+        if new_errors:
+            raise RuntimeError("CNIPA draft save reported an error: " + "；".join(new_errors))
+        self.state.mark_step("draft_saved", self.state_path, save_mode=save_mode)
 
     def _screenshot(self, label: str) -> str:
         safe_label = "".join(char if char.isalnum() or char in "-_" else "_" for char in label)
         path = self.work_dir / f"{self.state.submission_id}-{safe_label}.png"
-        self.page.screenshot(path=str(path), full_page=True)
+        try:
+            self.page.screenshot(path=str(path), full_page=False, timeout=5000)
+        except Exception as playwright_error:
+            session = None
+            try:
+                context = self.page.context
+                session = context.new_cdp_session(self.page)
+                session.send("Page.enable")
+                session.send("Page.bringToFront")
+                capture = session.send(
+                    "Page.captureScreenshot",
+                    {"format": "png", "captureBeyondViewport": False},
+                )
+                path.write_bytes(base64.b64decode(capture["data"]))
+            except Exception as cdp_error:
+                raise RuntimeError(
+                    f"Could not capture a CNIPA screenshot with Playwright or CDP: "
+                    f"{playwright_error}; {cdp_error}"
+                ) from cdp_error
+            finally:
+                if session is not None:
+                    try:
+                        session.detach()
+                    except Exception:
+                        pass
         self.state.add_screenshot(str(path.resolve()), self.state_path)
         return str(path.resolve())
 
@@ -849,8 +1018,24 @@ class CNIPASubmitWorkflow:
             self.page.goto(portal_url, wait_until="domcontentloaded")
         if self._is_visible("hitl.login_required"):
             self._handle_login_gate()
-        self._click("application.new_application")
+        list_entry_selector = self._optional_selector("application.list_entry")
+        list_action_selector = self._optional_selector("application.new_application_from_list")
+        if list_entry_selector and list_action_selector:
+            entry = self.page.locator(list_entry_selector).first
+            entry.wait_for(state="visible", timeout=self.timeout_ms)
+            action = entry.locator(list_action_selector)
+            if action.count() == 0:
+                action = self.page.locator(list_action_selector)
+            action.first.wait_for(state="visible", timeout=self.timeout_ms)
+            action.first.click()
+        else:
+            self._click("application.new_application")
         self._wait_visible("application.application_form")
+        application_number_selector = self._optional_selector("application.application_number")
+        if application_number_selector:
+            self.page.locator(application_number_selector).first.wait_for(
+                state="attached", timeout=self.timeout_ms
+            )
         self.state.mark_step("application_opened", self.state_path)
 
     def _handle_nonfinal_human_gates(self) -> None:

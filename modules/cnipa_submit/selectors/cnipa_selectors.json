@@ -34,7 +34,7 @@
     "ckeditor_editor": ".tab-panel.active .ck-content.editor1",
     "zip_upload": "input.el-upload__input[accept='.zip']",
     "drawings_upload": "#drawings-upload",
-    "save_container": "div.fmzlqqs-btn",
+    "save_container": "footer.pt-footer",
     "save_dialog": ".el-dialog__wrapper.gs-dialog",
     "save_no_refresh_text": "保存不刷新",
     "save_dialog_confirm_text": "确定",
@@ -42,7 +42,15 @@
     "save_text": "保 存",
     "error_message": ".el-message.el-message--error",
     "form_item_error": ".el-form-item__error",
-    "draft_saved": "#save-success"
+    "draft_saved": "#save-success",
+    "list_entry": "#unsubmitted-business",
+    "new_application_from_list": "#new-application-from-list",
+    "application_number": "input[name='dianzisqajbh']",
+    "preview_return": "#preview-return",
+    "preview_url_pattern": "/gjsq/yulan",
+    "preview_before_save": false,
+    "save_success": ".el-message.el-message--success, .el-message--success",
+    "save_dialog_title": "提示"
   },
   "applicant_fields": {
     "name": "input[name='applicant_name']",
