@@ -136,14 +136,37 @@ def test_preview_errors_are_captured_after_draft_save(page, tmp_path):
     page.evaluate("window.forcePreviewError = true")
     workflow = make_workflow(page, loaded, tmp_path)
 
-    result = workflow.run()
+    with pytest.raises(CNIPAValidationError, match="说明书附图图号缺失"):
+        workflow.run()
 
-    assert result["status"] == "draft_saved_dry_run"
     assert page.locator("#preview-error").inner_text() == "说明书附图图号缺失"
     assert page.locator("#save-success").is_visible()
     assert workflow.state.has_step("draft_saved")
     assert workflow.state.has_step("preflight_failed")
     assert "说明书附图图号缺失" in workflow.state.preflight_result
+    assert any("preview-validation" in path for path in workflow.state.screenshots)
+
+
+def test_preview_validation_error_before_save_restores_application_and_blocks_save(
+    page, tmp_path
+):
+    _, config_path = make_case(tmp_path, fee_reduction=False)
+    loaded = load_submission_config(config_path)
+    selectors = json.loads(SELECTORS.read_text(encoding="utf-8"))
+    selectors["application"]["preview_before_save"] = True
+    selectors_path = tmp_path / "preview-error-selectors.json"
+    selectors_path.write_text(json.dumps(selectors, ensure_ascii=False), encoding="utf-8")
+    page.evaluate("window.previewNavigates = true; window.forcePreviewError = true")
+    workflow = make_workflow(page, loaded, tmp_path, selectors_path=selectors_path)
+
+    with pytest.raises(CNIPAValidationError, match="说明书附图图号缺失"):
+        workflow.run()
+
+    assert "/gjsq/yulan" not in page.url
+    assert page.locator("footer.pt-footer").is_visible()
+    assert page.locator("#save-success").is_hidden()
+    assert workflow.state.has_step("preflight_failed")
+    assert not workflow.state.has_step("draft_saved")
 
 
 def test_login_and_manual_handoff_resume_are_preserved(page, tmp_path):

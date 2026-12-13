@@ -833,8 +833,13 @@ class CNIPASubmitWorkflow:
             raise TimeoutError("CNIPA preview return action did not leave the preview route.")
 
     def _run_preflight(self) -> None:
-        if self.state.has_step("preflight_completed") or self.state.has_step("preflight_failed"):
+        if self.state.has_step("preflight_completed"):
             return
+        if self.state.has_step("preflight_failed"):
+            raise CNIPAValidationError(
+                "CNIPA preview validation previously failed: "
+                + (self.state.preflight_result or "请检查预览页错误信息。")
+            )
         preview_text = str(self._profile_value("application.preview_text", default="预 览"))
         self._click_text("application.save_container", preview_text)
         original_url = str(self.page.url)
@@ -855,7 +860,9 @@ class CNIPASubmitWorkflow:
         if errors:
             self.state.preflight_result = "；".join(errors)
             self.state.mark_step("preflight_failed", self.state_path, errors=errors)
-            return
+            raise CNIPAValidationError(
+                "CNIPA preview validation failed: " + "；".join(errors)
+            )
         self.state.preflight_result = "已点击预览；未发现 .el-message--error 或 .el-form-item__error。"
         self.state.mark_step("preflight_completed", self.state_path)
 
