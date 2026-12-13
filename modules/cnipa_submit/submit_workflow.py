@@ -835,11 +835,8 @@ class CNIPASubmitWorkflow:
     def _run_preflight(self) -> None:
         if self.state.has_step("preflight_completed"):
             return
-        if self.state.has_step("preflight_failed"):
-            raise CNIPAValidationError(
-                "CNIPA preview validation previously failed: "
-                + (self.state.preflight_result or "请检查预览页错误信息。")
-            )
+        # A failed preview is retryable after the operator corrects the form. Keep
+        # preflight_failed in the checkpoint as history, but do not make it a hard lock.
         preview_text = str(self._profile_value("application.preview_text", default="预 览"))
         self._click_text("application.save_container", preview_text)
         original_url = str(self.page.url)

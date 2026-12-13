@@ -169,6 +169,24 @@ def test_preview_validation_error_before_save_restores_application_and_blocks_sa
     assert not workflow.state.has_step("draft_saved")
 
 
+def test_preview_validation_can_be_retried_after_operator_corrects_errors(page, tmp_path):
+    _, config_path = make_case(tmp_path, fee_reduction=False)
+    loaded = load_submission_config(config_path)
+    page.evaluate("window.forcePreviewError = true")
+    workflow = make_workflow(page, loaded, tmp_path)
+
+    with pytest.raises(CNIPAValidationError, match="说明书附图图号缺失"):
+        workflow.run()
+
+    page.evaluate("window.forcePreviewError = false")
+    result = workflow.run()
+
+    assert result["status"] == "draft_saved_dry_run"
+    assert workflow.state.has_step("draft_saved")
+    assert workflow.state.has_step("preflight_failed")
+    assert workflow.state.has_step("preflight_completed")
+
+
 def test_login_and_manual_handoff_resume_are_preserved(page, tmp_path):
     config, config_path = make_case(tmp_path, fee_reduction=False)
     loaded = load_submission_config(config_path)
