@@ -158,6 +158,7 @@ def test_request_tab_falls_back_to_clickable_application_form_when_save_footer_i
     selectors_path.write_text(json.dumps(selectors, ensure_ascii=False), encoding="utf-8")
     workflow = make_workflow(page, loaded, tmp_path, selectors_path=selectors_path)
 
+    page.locator("#new-application-from-list").click()
     page.locator("#tab-Claims").click()
     assert page.locator("footer.pt-footer").is_hidden()
 
