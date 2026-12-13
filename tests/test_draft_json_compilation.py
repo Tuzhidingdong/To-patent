@@ -94,3 +94,27 @@ def test_top_level_draft_json_cli_uses_deterministic_compiler(tmp_path, capsys):
     assert main(["--draft-json", str(source), "--output-dir", str(output)]) == 0
     assert json.loads(capsys.readouterr().out)["status"] == "COMPILED"
     assert (output / "cnipa_submission.template.json").is_file()
+
+
+
+def test_draft_json_rejects_figure_without_disclosed_nodes_or_labels(tmp_path):
+    from modules.drafting.cli import _drawings
+
+    import pytest
+
+    with pytest.raises(ValueError, match="must provide non-empty node_labels"):
+        _drawings([{"number": 1, "caption": "未提供图形内容"}])
+
+
+def test_draft_json_rejects_edges_that_reference_unknown_nodes(tmp_path):
+    from modules.drafting.cli import _drawings
+
+    import pytest
+
+    with pytest.raises(ValueError, match="existing node ids"):
+        _drawings([{
+            "number": 1,
+            "caption": "流程",
+            "nodes": [{"id": "N1", "label": "输入"}],
+            "edges": [{"from": "N1", "to": "N2"}]
+        }])

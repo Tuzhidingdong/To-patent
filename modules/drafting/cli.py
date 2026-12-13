@@ -50,11 +50,33 @@ def _drawings(value: Any) -> list[DrawingSpec]:
             raise ValueError(f"drawings[{index - 1}].nodes entries must be objects.")
         if any(not isinstance(edge, dict) for edge in raw_edges):
             raise ValueError(f"drawings[{index - 1}].edges entries must be objects.")
+        if raw_nodes:
+            node_ids = []
+            for node_index, node in enumerate(raw_nodes, start=1):
+                node_id = str(node.get("id") or "").strip()
+                node_label = str(node.get("label") or "").strip()
+                if not node_id or not node_label:
+                    raise ValueError(
+                        f"drawings[{index - 1}].nodes[{node_index - 1}] must provide non-empty id and label."
+                    )
+                node_ids.append(node_id)
+            if len(node_ids) != len(set(node_ids)):
+                raise ValueError(f"drawings[{index - 1}].nodes contains duplicate ids.")
+            known_ids = set(node_ids)
+            for edge_index, edge in enumerate(raw_edges):
+                source_id = str(edge.get("from") or "").strip()
+                target_id = str(edge.get("to") or "").strip()
+                if source_id not in known_ids or target_id not in known_ids or source_id == target_id:
+                    raise ValueError(
+                        f"drawings[{index - 1}].edges[{edge_index}] must connect two distinct existing node ids."
+                    )
         labels = item.get("node_labels")
         if labels is None:
             labels = [node.get("label", "") for node in raw_nodes]
-        if not isinstance(labels, list) or any(not str(label).strip() for label in labels):
-            raise ValueError(f"drawings[{index - 1}].node_labels/nodes must contain non-empty labels.")
+        if not isinstance(labels, list) or not labels or any(not str(label).strip() for label in labels):
+            raise ValueError(
+                f"drawings[{index - 1}] must provide non-empty node_labels or structured nodes with labels."
+            )
         orientation = str(item.get("orientation", "horizontal")).lower()
         if orientation not in {"horizontal", "vertical"}:
             raise ValueError(f"drawings[{index - 1}].orientation must be horizontal or vertical.")
