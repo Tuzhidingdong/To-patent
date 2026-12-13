@@ -105,6 +105,9 @@ def test_ckeditor_mode_fills_tabs_sets_abstract_figure_and_saves_without_refresh
     assert page.locator("input[name='dianzisqajbh']").input_value() == "SIMULATED-CASE-2026"
     action_events = page.evaluate("window.actionEvents")
     assert action_events.index("save-click") < action_events.index("preview-click")
+    assert action_events.count("request-tab-click") >= 3
+    assert page.locator("#tab-FaMingQQS").evaluate("(element) => element.classList.contains('active')")
+    assert page.locator("footer.pt-footer").is_visible()
     assert page.locator("#invention-title").input_value() == "模拟发明名称"
     assert page.locator("#ipc-codes").input_value() == "G06F 16/00; G06Q 10/00"
     assert page.locator("input[name='applicant_name']").nth(1).input_value() == "第二申请人"
@@ -141,6 +144,30 @@ def test_zip_upload_mode_does_not_require_abstract_drawing_docx(page, tmp_path):
     state = json.loads((tmp_path / "state.json").read_text(encoding="utf-8"))
     assert state["uploaded_documents"] == ["five_doc_zip"]
     assert "abstract_drawing" not in state["uploaded_documents"]
+
+
+def test_request_tab_falls_back_to_clickable_application_form_when_save_footer_is_hidden(
+    page, tmp_path
+):
+    _, config_path = make_case(tmp_path, fee_reduction=False)
+    loaded = load_submission_config(config_path)
+    selectors = json.loads(SELECTORS.read_text(encoding="utf-8"))
+    selectors["application"]["tabs"].pop("request")
+    selectors["application"]["application_form"] = "#tab-FaMingQQS"
+    selectors_path = tmp_path / "fallback-request-tab-selectors.json"
+    selectors_path.write_text(json.dumps(selectors, ensure_ascii=False), encoding="utf-8")
+    workflow = make_workflow(page, loaded, tmp_path, selectors_path=selectors_path)
+
+    page.locator("#new-application-from-list").click()
+    page.locator("#tab-Claims").click()
+    assert page.locator("footer.pt-footer").is_hidden()
+
+    workflow._ensure_request_tab("保 存")
+
+    assert page.locator("#tab-FaMingQQS").evaluate(
+        "(element) => element.classList.contains('active')"
+    )
+    assert page.locator("footer.pt-footer").is_visible()
 
 
 def test_preview_errors_are_captured_after_draft_save(page, tmp_path):
@@ -305,10 +332,12 @@ def test_modal_entry_saves_each_applicant_and_inventor_and_selects_dropdown(page
         page, loaded, selector_path, tmp_path / "state.json", tmp_path / "screenshots",
         dry_run=True, hitl_handler=lambda *_: None,
     )
+    page.evaluate("window.dropdownRenderDelayMs = 300")
 
     result = workflow.run()
 
     assert result["status"] == "draft_saved_dry_run"
+    assert page.evaluate("window.dropdownRenderEvents.length") >= 2
     assert page.evaluate("window.savedApplicants") == [
         {
             "name": "测试申请人",

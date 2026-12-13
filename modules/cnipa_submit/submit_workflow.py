@@ -223,6 +223,64 @@ class CNIPASubmitWorkflow:
             raise RuntimeError(f"Could not find exact action text {text!r} in {container_key}.")
         target.first.click()
 
+    def _visible_save_action(self, action_text: str) -> Any | None:
+        """Return the requested action when it is currently visible in the save container."""
+        selector = self._optional_selector("application.save_container")
+        if not selector:
+            return None
+        container = self.page.locator(selector).first
+        if container.count() == 0 or not container.is_visible():
+            return None
+        action = container.get_by_text(action_text, exact=True)
+        if action.count() == 0:
+            action = container.locator("button").filter(has_text=action_text)
+        for index in range(action.count()):
+            candidate = action.nth(index)
+            if candidate.is_visible():
+                return candidate
+        return None
+
+    def _wait_for_save_container_action(self, action_text: str) -> None:
+        container = self._locator("application.save_container").first
+        container.wait_for(state="visible", timeout=self.timeout_ms)
+        action = container.get_by_text(action_text, exact=True)
+        if action.count() == 0:
+            action = container.locator("button").filter(has_text=action_text)
+        action.first.wait_for(state="visible", timeout=self.timeout_ms)
+
+    def _ensure_request_tab(self, action_text: str) -> None:
+        """Restore the request-form tab whenever the configured navigation allows it."""
+        request_selector = self._optional_selector("application.tabs.request")
+        if request_selector:
+            request_tab = self.page.locator(request_selector).first
+            request_tab.wait_for(state="visible", timeout=self.timeout_ms)
+            request_tab.click()
+            self._wait_for_save_container_action(action_text)
+            return
+
+        # Older selector profiles may not define tabs.request. Only use
+        # application_form as a fallback when it is genuinely a clickable tab/control.
+        if self._visible_save_action(action_text) is not None:
+            return
+        application_form_selector = self._optional_selector("application.application_form")
+        if not application_form_selector:
+            return
+        application_form = self.page.locator(application_form_selector).first
+        if application_form.count() == 0 or not application_form.is_visible():
+            return
+        clickable = application_form.evaluate(
+            """el => {
+                const style = window.getComputedStyle(el);
+                return el.matches('a, button, input, select, textarea, [role="tab"], [role="button"]')
+                    || typeof el.onclick === 'function'
+                    || style.cursor === 'pointer'
+                    || el.hasAttribute('tabindex');
+            }"""
+        )
+        if clickable:
+            application_form.click()
+            self._wait_for_save_container_action(action_text)
+
     def _fill(self, key: str, value: Any, index: int = 0) -> None:
         if value is None:
             return
@@ -347,14 +405,19 @@ class CNIPASubmitWorkflow:
         select_control.first.click()
         options = self.page.locator(".el-select-dropdown__item")
         expected = self._normalize_label(str(value))
-        for index in range(options.count()):
-            option = options.nth(index)
-            if option.is_visible() and self._normalize_label(option.inner_text()) == expected:
-                option.click()
-                return
-        raise RuntimeError(
-            f"Visible ElementUI dropdown has no option matching {value!r} "
-            f"for {group_name}.{field_name}."
+        deadline = time.monotonic() + self.timeout_ms / 1000
+        while time.monotonic() < deadline:
+            for index in range(options.count()):
+                option = options.nth(index)
+                if option.is_visible() and self._normalize_label(option.inner_text()) == expected:
+                    option.click()
+                    return
+            remaining_ms = int((deadline - time.monotonic()) * 1000)
+            if remaining_ms > 0:
+                self.page.wait_for_timeout(min(100, remaining_ms))
+        raise TimeoutError(
+            f"ElementUI dropdown option {value!r} did not become visible for "
+            f"{group_name}.{field_name} within {self.timeout_ms} ms."
         )
 
     def _fill_labeled_dialog_field(
@@ -722,6 +785,9 @@ class CNIPASubmitWorkflow:
             )
             self.state.mark_uploaded("uploaded_documents", tab_name, self.state_path)
             self.state.mark_step(state_key, self.state_path)
+        self._ensure_request_tab(
+            str(self._profile_value("application.save_text", default="保 存"))
+        )
         self.state.mark_step("five_documents_uploaded", self.state_path, mode="ckeditor")
 
     def _upload_five_documents(self) -> None:
@@ -850,6 +916,7 @@ class CNIPASubmitWorkflow:
         # A failed preview is retryable after the operator corrects the form. Keep
         # preflight_failed in the checkpoint as history, but do not make it a hard lock.
         preview_text = str(self._profile_value("application.preview_text", default="预 览"))
+        self._ensure_request_tab(preview_text)
         self._click_text("application.save_container", preview_text)
         original_url = str(self.page.url)
         route_deadline = time.monotonic() + min(max(self.timeout_ms / 1000, 0.5), 2.0)
@@ -898,6 +965,7 @@ class CNIPASubmitWorkflow:
         )
         save_dialog_title = str(application_selectors.get("save_dialog_title") or "提示")
         baseline_errors = set(self._read_preview_errors())
+        self._ensure_request_tab(save_text)
         self._click_text("application.save_container", save_text)
 
         # CNIPA deployments differ: some show the titled "提示" modal, others save
