@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 from pathlib import Path
 from uuid import uuid4
 
@@ -25,6 +26,12 @@ def build_parser() -> argparse.ArgumentParser:
         help="Production DOM selector profile. Use cnipa_selectors.json only for local CI simulation.",
     )
     parser.add_argument("--state", help="Checkpoint JSON path.")
+    parser.add_argument(
+        "--timeout-ms",
+        type=int,
+        default=int(os.environ.get("CNIPA_SUBMIT_TIMEOUT_MS", "20000")),
+        help="Per-action portal wait timeout in milliseconds (env: CNIPA_SUBMIT_TIMEOUT_MS; default: 20000).",
+    )
     parser.add_argument("--work-dir", default="artifacts/cnipa_submit", help="Screenshots and run artifacts directory.")
     parser.add_argument("--cdp-endpoint", help="Attach to an already logged-in Chrome/Edge via CDP.")
     parser.add_argument("--user-data-dir", help="Launch a persistent browser profile instead of CDP.")
@@ -41,6 +48,8 @@ def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
     if args.cdp_endpoint and args.user_data_dir:
         raise SystemExit("Use only one of --cdp-endpoint or --user-data-dir.")
+    if args.timeout_ms <= 0:
+        raise SystemExit("--timeout-ms must be a positive integer.")
     config = load_submission_config(args.config)
     config.setdefault("submission_id", uuid4().hex[:12])
     work_dir = Path(args.work_dir).expanduser().resolve()
@@ -56,7 +65,8 @@ def main(argv: list[str] | None = None) -> int:
     )
     with BrowserSession(settings) as browser:
         workflow = CNIPASubmitWorkflow(
-            browser.page, config, args.selectors, state_path, work_dir, dry_run=not args.live
+            browser.page, config, args.selectors, state_path, work_dir,
+            dry_run=not args.live, timeout_ms=args.timeout_ms,
         )
         result = workflow.run()
     print(json.dumps(result, ensure_ascii=False, indent=2))

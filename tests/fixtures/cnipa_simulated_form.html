@@ -23,8 +23,13 @@
   <div id="login-required" style="display:none">请登录</div>
   <button id="manual-login" type="button">模拟人工登录</button>
   <span id="logged-in" style="display:none">已登录</span>
-  <button id="new-application" type="button">新申请</button>
+  <section id="unsubmitted-business" aria-label="未提交业务">
+    <h2>未提交业务</h2>
+    <button id="new-application-from-list" type="button">新申请办理</button>
+  </section>
+  <button id="new-application" type="button">新申请（旧入口）</button>
   <section id="application-form" style="display:none">
+    <input type="hidden" name="dianzisqajbh" value="">
     <div class="collapse-card fmmc" data-card="fmmc">
       <h3 data-card-header>发明名称</h3>
       <label>发明名称<input id="invention-title"></label>
@@ -81,6 +86,47 @@
         <div class="el-form-item"><label class="el-form-item__label">统一社会信用代码</label><div class="el-form-item__content"><input class="el-input__inner" name="dialog_applicant_credit_code"></div></div>
         <div class="el-form-item"><label class="el-form-item__label">申请人地址</label><div class="el-form-item__content"><input class="el-input__inner" name="dialog_applicant_address"></div></div>
         <div class="el-form-item"><label class="el-form-item__label">邮政编码</label><div class="el-form-item__content"><input class="el-input__inner" name="dialog_applicant_postal_code"></div></div>
+        <div class="el-form-item"><label class="el-form-item__label">英文名</label><div class="el-form-item__content"><input class="el-input__inner" name="dialog_applicant_english_name"></div></div>
+        <div class="el-form-item"><label class="el-form-item__label">证件号码</label><div class="el-form-item__content"><input class="el-input__inner" name="dialog_applicant_id_number"></div></div>
+        <div class="el-form-item"><label class="el-form-item__label">街道门牌</label><div class="el-form-item__content"><input class="el-input__inner" name="dialog_applicant_street_address"></div></div>
+        <div class="el-form-item"><label class="el-form-item__label">电子邮箱</label><div class="el-form-item__content"><input class="el-input__inner" name="dialog_applicant_email"></div></div>
+        <div class="el-form-item"><label class="el-form-item__label">电话</label><div class="el-form-item__content"><input class="el-input__inner" name="dialog_applicant_phone"></div></div>
+        <div class="el-form-item">
+          <label class="el-form-item__label">国籍或注册国家(地区)</label>
+          <div class="el-form-item__content">
+            <div class="el-select cs-select">
+              <input class="el-input__inner" name="dialog_applicant_country_or_region" readonly>
+              <div class="el-select-dropdown"><div class="el-select-dropdown__item">中国</div><div class="el-select-dropdown__item">美国</div></div>
+            </div>
+          </div>
+        </div>
+        <div class="el-form-item">
+          <label class="el-form-item__label">证件类型</label>
+          <div class="el-form-item__content">
+            <div class="el-select cs-select">
+              <input class="el-input__inner" name="dialog_applicant_id_type" readonly>
+              <div class="el-select-dropdown"><div class="el-select-dropdown__item">统一社会信用代码</div><div class="el-select-dropdown__item">居民身份证</div></div>
+            </div>
+          </div>
+        </div>
+        <div class="el-form-item">
+          <label class="el-form-item__label">经常居所地</label>
+          <div class="el-form-item__content">
+            <div class="el-select cs-select">
+              <input class="el-input__inner" name="dialog_applicant_residence" readonly>
+              <div class="el-select-dropdown"><div class="el-select-dropdown__item">中国大陆</div><div class="el-select-dropdown__item">境外</div></div>
+            </div>
+          </div>
+        </div>
+        <div class="el-form-item">
+          <label class="el-form-item__label">省/市</label>
+          <div class="el-form-item__content">
+            <div class="el-select cs-select">
+              <input class="el-input__inner" name="dialog_applicant_province_city" readonly>
+              <div class="el-select-dropdown"><div class="el-select-dropdown__item">北京市</div><div class="el-select-dropdown__item">上海市</div></div>
+            </div>
+          </div>
+        </div>
         <div class="el-form-item">
           <label class="el-form-item__label">申请人类型</label>
           <div class="el-form-item__content">
@@ -100,6 +146,25 @@
       <h3>新增发明人</h3>
       <form class="el-form dialog-form">
         <div class="el-form-item"><label class="el-form-item__label">发明人姓名</label><div class="el-form-item__content"><input class="el-input__inner" name="dialog_inventor_name"></div></div>
+        <div class="el-form-item"><label class="el-form-item__label">英文名</label><div class="el-form-item__content"><input class="el-input__inner" name="dialog_inventor_english_name"></div></div>
+        <div class="el-form-item">
+          <label class="el-form-item__label">国籍或地区</label>
+          <div class="el-form-item__content">
+            <div class="el-select cs-select">
+              <input class="el-input__inner" name="dialog_inventor_nationality_or_region" readonly>
+              <div class="el-select-dropdown"><div class="el-select-dropdown__item">中国</div><div class="el-select-dropdown__item">美国</div></div>
+            </div>
+          </div>
+        </div>
+        <div class="el-form-item">
+          <label class="el-form-item__label">证件类型</label>
+          <div class="el-form-item__content">
+            <div class="el-select cs-select">
+              <input class="el-input__inner" name="dialog_inventor_id_type" readonly>
+              <div class="el-select-dropdown"><div class="el-select-dropdown__item">居民身份证</div><div class="el-select-dropdown__item">护照</div></div>
+            </div>
+          </div>
+        </div>
         <div class="el-form-item"><label class="el-form-item__label">身份证号码</label><div class="el-form-item__content"><input class="el-input__inner" name="dialog_inventor_id_number"></div></div>
         <button id="save-inventor-modal" type="button">保 存</button>
       </form>
@@ -116,10 +181,11 @@
     <div class="tab-panel" data-tab="abstract"><div class="ck-content editor1" contenteditable="true"></div></div>
     <input class="el-upload__input" type="file" accept=".zip">
     <input id="drawings-upload" type="file" multiple>
-    <div class="fmzlqqs-btn">
+    <div class="fmzlqqs-btn" id="five-doc-editor-toolbar">五书编辑器工具栏</div>
+    <footer class="pt-footer">
       <button id="preview" type="button">预 览</button>
       <button id="save" type="button">保 存</button>
-    </div>
+    </footer>
     <div class="el-message el-message--error" id="preview-error" style="display:none"></div>
     <div class="el-form-item__error" id="field-error" style="display:none"></div>
     <div class="el-dialog__wrapper new-gs-message-box gs-dialog gs-dialog-confirm" role="dialog" aria-modal="true">
@@ -129,24 +195,42 @@
       <button type="button" id="save-confirm">确定</button>
     </div>
     <span id="save-success" style="display:none">保存成功</span>
+    <div class="el-message el-message--success" id="save-toast" style="display:none">保存成功</div>
     <div id="fee-reduction-required" style="display:none">请确认费减</div>
     <div id="signature-required" style="display:none">请签名</div>
     <button id="formal-submit" type="button">正式提交（工作流不得点击）</button>
   </section>
+  <section id="preview-page" style="display:none">
+    <h2>预览页面</h2>
+    <div class="el-message el-message--error" id="preview-error-route" style="display:none"></div>
+    <button id="preview-return" type="button">返回编辑</button>
+  </section>
 <script>
   window.actionEvents=[];
   window.savedApplicants=[];
+  window.savedApplicantsExtended=[];
   window.savedInventors=[];
+  window.savedInventorsExtended=[];
   window.formalSubmitClicked=false;
   window.saveMode=null;
   window.forcePreviewError=false;
   window.closeOnNoRefreshClick=false;
+  window.saveWithoutDialog=false;
+  window.suppressSaveToast=false;
+  window.previewNavigates=false;
+  window.delayEditorVisibility=false;
   const form=document.querySelector('#application-form');
+  const previewPage=document.querySelector('#preview-page');
   document.querySelector('#manual-login').addEventListener('click',()=>{
     document.querySelector('#login-required').style.display='none';
     document.querySelector('#logged-in').style.display='inline';
   });
   document.querySelector('#new-application').addEventListener('click',()=>form.style.display='block');
+  document.querySelector('#new-application-from-list').addEventListener('click',()=>{
+    form.querySelector('[name="dianzisqajbh"]').value='SIMULATED-CASE-2026';
+    window.dianzisqajbhBound=true;
+    form.style.display='block';
+  });
   function addRow(containerId,kind){
     const container=document.getElementById(containerId);
     const row=document.createElement('div');
@@ -181,6 +265,11 @@
       name:value('name'), unified_social_credit_code:value('credit_code'),
       address:value('address'), postal_code:value('postal_code'), applicant_type:value('type')
     });
+    const extended={};
+    for(const key of ['english_name','country_or_region','id_type','id_number','residence','province_city','street_address','email','phone']){
+      extended[key]=dialog.querySelector('[name="dialog_applicant_'+key+'"]')?.value ?? '';
+    }
+    window.savedApplicantsExtended.push(extended);
     window.actionEvents.push('applicant-added');
     dialog.style.display='none';
   });
@@ -190,6 +279,11 @@
       name:dialog.querySelector('[name="dialog_inventor_name"]').value,
       id_number:dialog.querySelector('[name="dialog_inventor_id_number"]').value
     });
+    window.savedInventorsExtended.push({
+      english_name:dialog.querySelector('[name="dialog_inventor_english_name"]').value,
+      nationality_or_region:dialog.querySelector('[name="dialog_inventor_nationality_or_region"]').value,
+      id_type:dialog.querySelector('[name="dialog_inventor_id_type"]').value
+    });
     window.actionEvents.push('inventor-added');
     dialog.style.display='none';
   });
@@ -197,15 +291,40 @@
   const tabs={claims:'Claims',description:'Description',drawings:'Drawings',abstract:'Abstract'};
   for(const [key,label] of Object.entries(tabs)){
     document.querySelector('#tab-'+label).addEventListener('click',()=>{
-      document.querySelectorAll('.tab-panel').forEach(p=>p.classList.toggle('active',p.dataset.tab===key));
+      const panels=[...document.querySelectorAll('.tab-panel')];
+      if(window.delayEditorVisibility){
+        panels.forEach(p=>p.classList.remove('active'));
+        setTimeout(()=>panels.forEach(p=>p.classList.toggle('active',p.dataset.tab===key)),180);
+      }else{
+        panels.forEach(p=>p.classList.toggle('active',p.dataset.tab===key));
+      }
     });
   }
   document.querySelector('#preview').addEventListener('click',()=>{
+    window.actionEvents.push('preview-click');
     const err=document.querySelector('#preview-error');
     if(window.forcePreviewError){err.textContent='说明书附图图号缺失';err.style.display='block';}
     else {err.textContent='';err.style.display='none';}
+    if(window.previewNavigates){
+      const routeError=document.querySelector('#preview-error-route');
+      routeError.textContent=window.forcePreviewError?'说明书附图图号缺失':'';
+      routeError.style.display=window.forcePreviewError?'block':'none';
+      history.pushState({},'', '/gjsq/yulan');
+      form.style.display='none';
+      previewPage.style.display='block';
+    }
+  });
+  document.querySelector('#preview-return').addEventListener('click',()=>history.back());
+  window.addEventListener('popstate',()=>{
+    form.style.display='block';
+    previewPage.style.display='none';
   });
   document.querySelector('#save').addEventListener('click',()=>{
+    window.actionEvents.push('save-click');
+    if(window.saveWithoutDialog){
+      if(!window.suppressSaveToast) document.querySelector('#save-toast').style.display='block';
+      return;
+    }
     document.querySelector('.new-gs-message-box').style.display='block';
   });
   document.querySelector('[data-choice="save-no-refresh"]').addEventListener('click',()=>{

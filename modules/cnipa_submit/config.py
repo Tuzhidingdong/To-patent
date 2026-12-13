@@ -8,6 +8,40 @@ from pathlib import Path
 from typing import Any
 
 FIVE_DOC_TABS = ("claims", "description", "drawings", "abstract")
+
+# Label-first defaults for the CNIPA applicant/inventor modal forms. Profiles may
+# override these with observed CSS selectors or alternate portal labels.
+DEFAULT_APPLICANT_FIELD_SPECS = {
+    "name": {"labels": ["名称", "申请人名称", "申请人姓名"]},
+    "english_name": {"labels": ["英文名", "英文名称"]},
+    "applicant_type": {"labels": ["申请人类型"], "type": "select"},
+    "country_or_region": {
+        "labels": ["国籍或注册国家(地区)", "国籍或注册国家（地区）", "国籍/注册国家(地区)"],
+        "type": "select",
+    },
+    "id_type": {"labels": ["证件类型"], "type": "select"},
+    "id_number": {"labels": ["证件号码", "证件号", "身份证号码", "身份证号"]},
+    "residence": {"labels": ["经常居所地"], "type": "select"},
+    "province_city": {"labels": ["省/市", "省市"], "type": "select"},
+    "street_address": {"labels": ["街道门牌"]},
+    "postal_code": {"labels": ["邮政编码", "邮编"]},
+    "email": {"labels": ["电子邮箱", "邮箱"]},
+    "phone": {"labels": ["电话", "联系电话", "手机号码"]},
+    # Backward-compatible fields used by earlier local configs.
+    "unified_social_credit_code": {"labels": ["统一社会信用代码", "社会信用代码"]},
+    "address": {"labels": ["申请人地址", "地址"]},
+}
+
+DEFAULT_INVENTOR_FIELD_SPECS = {
+    "name": {"labels": ["姓名", "发明人姓名", "发明人"]},
+    "english_name": {"labels": ["英文名", "英文名称"]},
+    "nationality_or_region": {
+        "labels": ["国籍或地区", "国籍/地区", "国籍或地区（国家）"],
+        "type": "select",
+    },
+    "id_type": {"labels": ["证件类型"], "type": "select"},
+    "id_number": {"labels": ["证件号", "证件号码", "身份证号码", "身份证号"]},
+}
 DRAWING_EXTENSIONS = {".jpg", ".jpeg", ".tif", ".tiff"}
 MAX_DRAWING_BATCH_BYTES = 30 * 1024 * 1024
 MAX_FIVE_DOC_ZIP_BYTES = 200 * 1024 * 1024

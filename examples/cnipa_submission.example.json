@@ -4,19 +4,35 @@
     "portal": ""
   },
   "invention_title": "一种示例发明名称",
-  "ipc_codes": ["G06F 16/00", "G06Q 10/00"],
+  "ipc_codes": [
+    "G06F 16/00",
+    "G06Q 10/00"
+  ],
   "applicants": [
     {
       "name": "请替换为申请人名称",
       "unified_social_credit_code": "请在本地填写",
       "address": "请在本地填写",
-      "postal_code": "000000"
+      "postal_code": "000000",
+      "english_name": "",
+      "applicant_type": "企业",
+      "country_or_region": "中国",
+      "id_type": "统一社会信用代码",
+      "id_number": "请在本地填写",
+      "residence": "中国大陆",
+      "province_city": "北京市",
+      "street_address": "请在本地填写街道门牌",
+      "email": "applicant@example.invalid",
+      "phone": "010-00000000"
     }
   ],
   "inventors": [
     {
       "name": "请替换为发明人姓名",
-      "id_number": "请在本地填写"
+      "id_number": "请在本地填写",
+      "english_name": "",
+      "nationality_or_region": "中国",
+      "id_type": "居民身份证"
     }
   ],
   "fee_reduction": false,

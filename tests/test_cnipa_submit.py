@@ -63,7 +63,12 @@ def page():
     with sync_playwright() as playwright:
         browser = playwright.chromium.launch(headless=True)
         current = browser.new_page()
-        current.set_content(HTML.read_text(encoding="utf-8"))
+        html = HTML.read_text(encoding="utf-8")
+        current.route(
+            "http://cnipa.test/**",
+            lambda route: route.fulfill(status=200, content_type="text/html", body=html),
+        )
+        current.goto("http://cnipa.test/")
         yield current
         browser.close()
 
@@ -75,6 +80,19 @@ def make_workflow(page, config, tmp_path, selectors_path=SELECTORS):
     )
 
 
+def test_list_entry_refuses_to_continue_without_allocated_application_number(page, tmp_path):
+    _, config_path = make_case(tmp_path, fee_reduction=False)
+    loaded = load_submission_config(config_path)
+    page.locator("#new-application-from-list").click()
+    page.locator("input[name='dianzisqajbh']").evaluate("(el) => { el.value = ''; }")
+    workflow = make_workflow(page, loaded, tmp_path)
+    workflow.timeout_ms = 300
+    workflow.state.mark_step("application_opened", workflow.state_path)
+
+    with pytest.raises(TimeoutError, match="dianzisqajbh.*stayed empty"):
+        workflow._open_application()
+
+
 def test_ckeditor_mode_fills_tabs_sets_abstract_figure_and_saves_without_refresh(page, tmp_path):
     config, config_path = make_case(tmp_path)
     loaded = load_submission_config(config_path)
@@ -83,6 +101,10 @@ def test_ckeditor_mode_fills_tabs_sets_abstract_figure_and_saves_without_refresh
     result = workflow.run()
 
     assert result["status"] == "draft_saved_dry_run"
+    assert page.evaluate("window.dianzisqajbhBound") is True
+    assert page.locator("input[name='dianzisqajbh']").input_value() == "SIMULATED-CASE-2026"
+    action_events = page.evaluate("window.actionEvents")
+    assert action_events.index("save-click") < action_events.index("preview-click")
     assert page.locator("#invention-title").input_value() == "模拟发明名称"
     assert page.locator("#ipc-codes").input_value() == "G06F 16/00; G06Q 10/00"
     assert page.locator("input[name='applicant_name']").nth(1).input_value() == "第二申请人"
@@ -101,7 +123,7 @@ def test_ckeditor_mode_fills_tabs_sets_abstract_figure_and_saves_without_refresh
     events = page.evaluate("window.actionEvents")
     assert events.index("applicant-added") < events.index("fee-checked")
     state = json.loads((tmp_path / "state.json").read_text(encoding="utf-8"))
-    assert state["current_step"] == "draft_saved"
+    assert state["current_step"] == "preflight_completed"
     assert set(state["uploaded_documents"]) == {"claims", "description", "drawings", "abstract"}
     assert state["uploaded_drawings"] == ["fig-1"]
 
@@ -121,7 +143,7 @@ def test_zip_upload_mode_does_not_require_abstract_drawing_docx(page, tmp_path):
     assert "abstract_drawing" not in state["uploaded_documents"]
 
 
-def test_preview_errors_are_captured_and_block_draft_save(page, tmp_path):
+def test_preview_errors_are_captured_after_draft_save(page, tmp_path):
     config, config_path = make_case(tmp_path)
     loaded = load_submission_config(config_path)
     page.evaluate("window.forcePreviewError = true")
@@ -131,8 +153,51 @@ def test_preview_errors_are_captured_and_block_draft_save(page, tmp_path):
         workflow.run()
 
     assert page.locator("#preview-error").inner_text() == "说明书附图图号缺失"
+    assert page.locator("#save-success").is_visible()
+    assert workflow.state.has_step("draft_saved")
+    assert workflow.state.has_step("preflight_failed")
+    assert "说明书附图图号缺失" in workflow.state.preflight_result
+    assert any("preview-validation" in path for path in workflow.state.screenshots)
+
+
+def test_preview_validation_error_before_save_restores_application_and_blocks_save(
+    page, tmp_path
+):
+    _, config_path = make_case(tmp_path, fee_reduction=False)
+    loaded = load_submission_config(config_path)
+    selectors = json.loads(SELECTORS.read_text(encoding="utf-8"))
+    selectors["application"]["preview_before_save"] = True
+    selectors_path = tmp_path / "preview-error-selectors.json"
+    selectors_path.write_text(json.dumps(selectors, ensure_ascii=False), encoding="utf-8")
+    page.evaluate("window.previewNavigates = true; window.forcePreviewError = true")
+    workflow = make_workflow(page, loaded, tmp_path, selectors_path=selectors_path)
+
+    with pytest.raises(CNIPAValidationError, match="说明书附图图号缺失"):
+        workflow.run()
+
+    assert "/gjsq/yulan" not in page.url
+    assert page.locator("footer.pt-footer").is_visible()
     assert page.locator("#save-success").is_hidden()
     assert workflow.state.has_step("preflight_failed")
+    assert not workflow.state.has_step("draft_saved")
+
+
+def test_preview_validation_can_be_retried_after_operator_corrects_errors(page, tmp_path):
+    _, config_path = make_case(tmp_path, fee_reduction=False)
+    loaded = load_submission_config(config_path)
+    page.evaluate("window.forcePreviewError = true")
+    workflow = make_workflow(page, loaded, tmp_path)
+
+    with pytest.raises(CNIPAValidationError, match="说明书附图图号缺失"):
+        workflow.run()
+
+    page.evaluate("window.forcePreviewError = false")
+    result = workflow.run()
+
+    assert result["status"] == "draft_saved_dry_run"
+    assert workflow.state.has_step("draft_saved")
+    assert workflow.state.has_step("preflight_failed")
+    assert workflow.state.has_step("preflight_completed")
 
 
 def test_login_and_manual_handoff_resume_are_preserved(page, tmp_path):
@@ -348,4 +413,143 @@ def test_optional_ipc_and_immediate_save_prompt_close_without_success_marker(
     assert page.locator("input[placeholder='请输入联系人电话']").input_value() == "13800000000"
     assert page.locator("input[placeholder='请输入联系人邮箱']").input_value() == "test@example.invalid"
     state = json.loads((tmp_path / "state.json").read_text(encoding="utf-8"))
-    assert state["current_step"] == "draft_saved"
+    assert state["current_step"] == "preflight_completed"
+
+
+def test_ckeditor_waits_for_delayed_visible_editor(page, tmp_path):
+    _, config_path = make_case(tmp_path, fee_reduction=False)
+    loaded = load_submission_config(config_path)
+    page.evaluate("window.delayEditorVisibility = true")
+    workflow = make_workflow(page, loaded, tmp_path)
+
+    result = workflow.run()
+
+    assert result["status"] == "draft_saved_dry_run"
+    for tab in ("claims", "description", "drawings", "abstract"):
+        assert page.locator(f".tab-panel[data-tab='{tab}'] .ck-content.editor1").inner_html()
+
+
+@pytest.mark.parametrize("suppress_toast", [False, True])
+def test_save_without_dialog_accepts_success_toast_or_no_error(page, tmp_path, suppress_toast):
+    _, config_path = make_case(tmp_path, fee_reduction=False)
+    loaded = load_submission_config(config_path)
+    page.evaluate(
+        "(suppress) => { window.saveWithoutDialog = true; window.suppressSaveToast = suppress; }",
+        suppress_toast,
+    )
+    workflow = make_workflow(page, loaded, tmp_path)
+
+    result = workflow.run()
+
+    assert result["status"] == "draft_saved_dry_run"
+    assert workflow.state.has_step("draft_saved")
+    assert page.locator(".new-gs-message-box").is_hidden()
+    if suppress_toast:
+        assert page.locator("#save-toast").is_hidden()
+    else:
+        assert page.locator("#save-toast").inner_text() == "保存成功"
+
+
+@pytest.mark.parametrize("preview_before_save", [False, True])
+def test_preview_navigation_returns_to_footer_before_saving(page, tmp_path, preview_before_save):
+    _, config_path = make_case(tmp_path, fee_reduction=False)
+    loaded = load_submission_config(config_path)
+    selectors = json.loads(SELECTORS.read_text(encoding="utf-8"))
+    selectors["application"]["preview_before_save"] = preview_before_save
+    selectors_path = tmp_path / "preview-selectors.json"
+    selectors_path.write_text(json.dumps(selectors, ensure_ascii=False), encoding="utf-8")
+    page.evaluate("window.previewNavigates = true")
+    workflow = make_workflow(page, loaded, tmp_path, selectors_path=selectors_path)
+
+    result = workflow.run()
+
+    assert result["status"] == "draft_saved_dry_run"
+    assert "/gjsq/yulan" not in page.url
+    assert page.locator("footer.pt-footer").is_visible()
+    assert workflow.state.has_step("draft_saved")
+    assert any("preview-validation" in path for path in workflow.state.screenshots)
+    events = page.evaluate("window.actionEvents")
+    if preview_before_save:
+        assert events.index("preview-click") < events.index("save-click")
+    else:
+        assert events.index("save-click") < events.index("preview-click")
+
+
+def test_default_modal_mapping_fills_extended_applicant_and_inventor_fields(page, tmp_path):
+    config, config_path = make_case(tmp_path, fee_reduction=False)
+    config["applicants"] = [{
+        "name": "示例申请人",
+        "english_name": "Example Applicant Ltd.",
+        "applicant_type": "企业",
+        "country_or_region": "中国",
+        "id_type": "统一社会信用代码",
+        "id_number": "91310000TEST000001",
+        "residence": "中国大陆",
+        "province_city": "北京市",
+        "street_address": "海淀区学院路1号",
+        "postal_code": "100000",
+        "email": "filing@example.invalid",
+        "phone": "010-12345678",
+    }]
+    config["inventors"] = [{
+        "name": "示例发明人",
+        "english_name": "Example Inventor",
+        "nationality_or_region": "中国",
+        "id_type": "居民身份证",
+        "id_number": "110101199001010011",
+    }]
+    config_path.write_text(json.dumps(config, ensure_ascii=False), encoding="utf-8")
+    loaded = load_submission_config(config_path)
+
+    selectors = json.loads(SELECTORS.read_text(encoding="utf-8"))
+    selectors["application"]["modal_forms"] = {
+        "applicant": {
+            "mode": "modal",
+            "dialog_selector": ".el-dialog__wrapper.dw-80.gs-dialog",
+            "title": "新增申请人",
+            "form_selector": "form.el-form.demo-inline-form",
+            "add_button_text": "新增",
+            "save_button_text": "保 存",
+        },
+        "inventor": {
+            "mode": "modal",
+            "dialog_selector": ".el-dialog__wrapper.dw-80.gs-dialog",
+            "title": "新增发明人",
+            "form_selector": "form.el-form.dialog-form",
+            "add_button_text": "新增",
+            "save_button_text": "保 存",
+        },
+    }
+    selectors_path = tmp_path / "default-label-selectors.json"
+    selectors_path.write_text(json.dumps(selectors, ensure_ascii=False), encoding="utf-8")
+    workflow = make_workflow(page, loaded, tmp_path, selectors_path=selectors_path)
+
+    result = workflow.run()
+
+    assert result["status"] == "draft_saved_dry_run"
+    assert page.evaluate("window.savedApplicants")[0]["postal_code"] == "100000"
+    assert page.evaluate("window.savedApplicantsExtended") == [{
+        "english_name": "Example Applicant Ltd.",
+        "country_or_region": "中国",
+        "id_type": "统一社会信用代码",
+        "id_number": "91310000TEST000001",
+        "residence": "中国大陆",
+        "province_city": "北京市",
+        "street_address": "海淀区学院路1号",
+        "email": "filing@example.invalid",
+        "phone": "010-12345678",
+    }]
+    assert page.evaluate("window.savedInventorsExtended") == [{
+        "english_name": "Example Inventor",
+        "nationality_or_region": "中国",
+        "id_type": "居民身份证",
+    }]
+
+
+def test_cli_timeout_can_be_set_by_flag_or_environment(monkeypatch):
+    from modules.cnipa_submit.cli import build_parser
+
+    monkeypatch.setenv("CNIPA_SUBMIT_TIMEOUT_MS", "31000")
+    parser = build_parser()
+    assert parser.parse_args(["--config", "filing.json"]).timeout_ms == 31000
+    assert parser.parse_args(["--config", "filing.json", "--timeout-ms", "5000"]).timeout_ms == 5000
