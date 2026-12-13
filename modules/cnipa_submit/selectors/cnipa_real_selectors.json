@@ -18,7 +18,8 @@
       "claims": "#tab-Claims",
       "description": "#tab-Description",
       "drawings": "#tab-Drawings",
-      "abstract": "#tab-Abstract"
+      "abstract": "#tab-Abstract",
+      "request": "#tab-FaMingQQS"
     },
     "ckeditor_editor": ".ck-content.editor1",
     "zip_upload": "input.el-upload__input[accept='.zip']",

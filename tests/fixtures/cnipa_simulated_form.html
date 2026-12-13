@@ -170,6 +170,7 @@
       </form>
     </div>
     <nav>
+      <button id="tab-FaMingQQS" type="button" class="active">请求书</button>
       <button id="tab-Claims" type="button">权利要求书</button>
       <button id="tab-Description" type="button">说明书</button>
       <button id="tab-Drawings" type="button">说明书附图</button>
@@ -207,6 +208,8 @@
   </section>
 <script>
   window.actionEvents=[];
+  window.dropdownRenderDelayMs=0;
+  window.dropdownRenderEvents=[];
   window.savedApplicants=[];
   window.savedApplicantsExtended=[];
   window.savedInventors=[];
@@ -248,15 +251,30 @@
     document.getElementById(button.dataset.target).style.display='block';
   }));
   document.querySelectorAll('.el-select.cs-select').forEach(select=>{
+    const dropdown=select.querySelector('.el-select-dropdown');
+    const optionLabels=[...dropdown.querySelectorAll('.el-select-dropdown__item')]
+      .map(option=>option.textContent.trim());
+    dropdown.innerHTML='';
     select.addEventListener('click',()=>{
-      const dropdown=select.querySelector('.el-select-dropdown');
+      dropdown.innerHTML='';
       dropdown.style.display='block';
+      window.setTimeout(()=>{
+        for(const label of optionLabels){
+          const option=document.createElement('div');
+          option.className='el-select-dropdown__item';
+          option.textContent=label;
+          dropdown.appendChild(option);
+        }
+        window.dropdownRenderEvents.push(select.id || select.querySelector('input')?.name || 'select');
+      }, Number(window.dropdownRenderDelayMs) || 0);
     });
-    select.querySelectorAll('.el-select-dropdown__item').forEach(option=>option.addEventListener('click',event=>{
+    dropdown.addEventListener('click',event=>{
+      const option=event.target.closest('.el-select-dropdown__item');
+      if(!option) return;
       event.stopPropagation();
       select.querySelector('input').value=option.textContent.trim();
-      select.querySelector('.el-select-dropdown').style.display='none';
-    }));
+      dropdown.style.display='none';
+    });
   });
   document.querySelector('#save-applicant-modal').addEventListener('click',()=>{
     const dialog=document.querySelector('#applicant-dialog');
@@ -288,9 +306,21 @@
     dialog.style.display='none';
   });
   document.querySelector('#fee-reduction').addEventListener('change',()=>window.actionEvents.push('fee-checked'));
+  const requestTab=document.querySelector('#tab-FaMingQQS');
+  const saveFooter=document.querySelector('footer.pt-footer');
+  requestTab.addEventListener('click',()=>{
+    requestTab.classList.add('active');
+    Object.values({claims:'Claims',description:'Description',drawings:'Drawings',abstract:'Abstract'})
+      .forEach(label=>document.querySelector('#tab-'+label).classList.remove('active'));
+    saveFooter.style.display='block';
+    window.actionEvents.push('request-tab-click');
+  });
   const tabs={claims:'Claims',description:'Description',drawings:'Drawings',abstract:'Abstract'};
   for(const [key,label] of Object.entries(tabs)){
     document.querySelector('#tab-'+label).addEventListener('click',()=>{
+      requestTab.classList.remove('active');
+      document.querySelector('#tab-'+label).classList.add('active');
+      saveFooter.style.display='none';
       const panels=[...document.querySelectorAll('.tab-panel')];
       if(window.delayEditorVisibility){
         panels.forEach(p=>p.classList.remove('active'));
