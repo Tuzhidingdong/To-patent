@@ -330,6 +330,8 @@ def export_ckeditor_html_fragments(
     """Write four CKEditor-safe HTML fragments without document/head/script/style wrappers."""
     target = Path(output_dir)
     target.mkdir(parents=True, exist_ok=True)
+    if not draft.claims:
+        raise ValueError("A formal claims HTML fragment must contain at least one claim.")
     claims = "".join(f"<p>{number}. {html.escape(text)}</p>" for number, text in enumerate(draft.claims, start=1))
     sections = _draft_sections(draft)
     formulas_by_id = _formula_map(draft)

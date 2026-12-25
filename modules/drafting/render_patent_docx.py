@@ -264,6 +264,8 @@ def validate(data: dict) -> None:
     missing = [key for key in required if key not in data]
     if missing:
         raise ValueError(f"Missing required keys: {', '.join(missing)}")
+    if not data["claims"]:
+        raise ValueError("A formal claims book must contain at least one claim.")
     numbers = [claim.get("number") for claim in data["claims"]]
     if numbers != list(range(1, len(numbers) + 1)):
         raise ValueError(f"Claim numbers must be consecutive integers starting at 1: {numbers}")

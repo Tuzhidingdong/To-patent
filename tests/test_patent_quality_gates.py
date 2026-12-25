@@ -387,3 +387,21 @@ def test_legacy_docx_renderer_rejects_missing_specification_chapter():
     }
     with pytest.raises(ValueError, match="background"):
         validate(data)
+
+
+def test_legacy_docx_renderer_rejects_empty_claims():
+    from modules.drafting.render_patent_docx import validate
+
+    with pytest.raises(ValueError, match="at least one claim"):
+        validate({
+            "title": "一种材料制备方法",
+            "claims": [],
+            "specification": {
+                "technical_field": [],
+                "background": [],
+                "invention_content": {},
+                "figure_descriptions": [],
+                "embodiments": [],
+            },
+            "abstract": "一种材料制备方法。",
+        })
