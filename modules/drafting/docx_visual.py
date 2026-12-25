@@ -68,18 +68,43 @@ def _ensure_child(parent, tag: str):
     return child
 
 
+_RPR_ORDER = (
+    "rStyle", "rFonts", "b", "bCs", "i", "iCs", "caps", "smallCaps",
+    "strike", "dstrike", "outline", "shadow", "emboss", "imprint", "noProof",
+    "snapToGrid", "vanish", "webHidden", "color", "spacing", "w", "kern",
+    "position", "sz", "szCs", "highlight", "u", "effect", "bdr", "shd",
+    "fitText", "vertAlign", "rtl", "cs", "em", "lang", "eastAsianLayout",
+    "specVanish", "oMath", "rPrChange",
+)
+
+
+def _insert_rpr_child(rpr, child) -> None:
+    child_order = _RPR_ORDER.index(etree.QName(child).localname)
+    for sibling in rpr:
+        try:
+            sibling_order = _RPR_ORDER.index(etree.QName(sibling).localname)
+        except ValueError:
+            continue
+        if sibling_order > child_order:
+            sibling.addprevious(child)
+            return
+    rpr.append(child)
+
+
 def _normalize_rpr(rpr) -> None:
     color_tag = f"{{{W_NS}}}color"
     color = rpr.find(color_tag)
     if color is None:
-        color = etree.SubElement(rpr, color_tag)
+        color = etree.Element(color_tag)
+        _insert_rpr_child(rpr, color)
     color.set(f"{{{W_NS}}}val", "000000")
     for attr in ("themeColor", "themeTint", "themeShade"):
         color.attrib.pop(f"{{{W_NS}}}{attr}", None)
     fonts_tag = f"{{{W_NS}}}rFonts"
     fonts = rpr.find(fonts_tag)
     if fonts is None:
-        fonts = etree.SubElement(rpr, fonts_tag)
+        fonts = etree.Element(fonts_tag)
+        _insert_rpr_child(rpr, fonts)
     for key in ("ascii", "hAnsi", "eastAsia", "cs"):
         fonts.set(f"{{{W_NS}}}{key}", FONT_NAME)
     for key in ("asciiTheme", "hAnsiTheme", "eastAsiaTheme", "cstheme"):
