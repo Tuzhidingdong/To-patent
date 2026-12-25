@@ -1,4 +1,5 @@
 from pathlib import Path
+from zipfile import ZIP_DEFLATED, ZipFile
 import json
 
 import pytest
@@ -249,3 +250,44 @@ def test_crop_edge_truncation_warning_is_emitted(tmp_path):
     assert outputs["crop_check"].is_file()
     assert outputs["jpg"].is_file()
     assert outputs["tif"].is_file()
+
+
+def test_visual_defaults_strip_decorative_borders_and_shading(tmp_path):
+    """Decorative Title/IntenseQuote borders and tinted shading are deleted, not blackened."""
+    from docx import Document
+    from lxml import etree
+    from zipfile import ZipFile
+
+    from modules.drafting.docx_visual import apply_docx_visual_defaults
+
+    W_NS = "http://schemas.openxmlformats.org/wordprocessingml/2006/main"
+    path = tmp_path / "sample.docx"
+    doc = Document()
+    doc.add_paragraph("正文")
+    doc.save(path)
+    with ZipFile(path, "r") as archive:
+        styles = etree.fromstring(archive.read("word/styles.xml"))
+    title = styles.xpath(".//w:style[@w:styleId='Title']", namespaces={"w": W_NS})[0]
+    ppr = title.find(f"{{{W_NS}}}pPr")
+    pbdr = etree.SubElement(ppr, f"{{{W_NS}}}pBdr")
+    etree.SubElement(pbdr, f"{{{W_NS}}}bottom", {
+        f"{{{W_NS}}}val": "single", f"{{{W_NS}}}color": "4F81BD", f"{{{W_NS}}}sz": "8",
+    })
+    quote = styles.xpath(".//w:style[@w:styleId='IntenseQuote']", namespaces={"w": W_NS})
+    if quote:
+        qppr = quote[0].find(f"{{{W_NS}}}pPr")
+        if qppr is not None:
+            qpbdr = qppr.find(f"{{{W_NS}}}pBdr")
+            if qpbdr is not None:
+                qppr.remove(qpbdr)
+        etree.SubElement(quote[0].find(f"{{{W_NS}}}pPr"), f"{{{W_NS}}}pBdr")
+    for shd in styles.xpath(".//w:shd", namespaces={"w": W_NS}):
+        shd.set(f"{{{W_NS}}}fill", "EEECE1")
+    with ZipFile(path, "w", compression=ZIP_DEFLATED) as archive:
+        archive.writestr("word/styles.xml", etree.tostring(styles, xml_declaration=True, encoding="UTF-8"))
+
+    apply_docx_visual_defaults(path)
+    with ZipFile(path, "r") as archive:
+        normalized = etree.fromstring(archive.read("word/styles.xml"))
+    assert not normalized.xpath(".//w:pBdr", namespaces={"w": W_NS})
+    assert not normalized.xpath(".//w:shd", namespaces={"w": W_NS})

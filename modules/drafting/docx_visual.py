@@ -139,13 +139,33 @@ def _normalize_rpr(rpr) -> None:
 
 
 def _normalize_border_and_shading(root) -> None:
-    """Remove theme colouring and force decorative border/shading colours to monochrome."""
+    """Delete decorative borders and clear non-white shading instead of blackening them."""
+    for p_border in list(root.xpath(".//w:pBdr", namespaces={"w": W_NS})):
+        for edge in list(p_border):
+            val = str(edge.get(f"{{{W_NS}}}val", "")).lower()
+            if val not in {"none", "nil"}:
+                p_border.remove(edge)
+        if len(p_border) == 0:
+            parent = p_border.getparent()
+            if parent is not None:
+                parent.remove(p_border)
     for element in root.xpath(_BORDER_SHADING_XPATH, namespaces={"w": W_NS}):
-        for attribute in ("color", "fill"):
-            key = f"{{{W_NS}}}{attribute}"
-            value = element.get(key)
-            if value and value.lower() not in _SAFE_BORDER_VALUES:
-                element.set(key, "000000")
+        tag = etree.QName(element).localname
+        if tag == "shd":
+            fill = str(element.get(f"{{{W_NS}}}fill", "")).lower()
+            if fill and fill not in {"auto", "ffffff", "clear", "none"}:
+                parent = element.getparent()
+                if parent is not None:
+                    parent.remove(element)
+                continue
+        elif tag not in {"shd"}:
+            val = str(element.get(f"{{{W_NS}}}val", "")).lower()
+            color = str(element.get(f"{{{W_NS}}}color", "")).lower()
+            if color and color not in _SAFE_BORDER_VALUES and val not in {"none", "nil"}:
+                parent = element.getparent()
+                if parent is not None:
+                    parent.remove(element)
+                continue
         for attribute in ("themeColor", "themeFill"):
             element.attrib.pop(f"{{{W_NS}}}{attribute}", None)
 
