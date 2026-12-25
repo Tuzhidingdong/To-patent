@@ -82,7 +82,7 @@ def test_draft_json_compile_generates_cnipa_submission_template_and_assets(tmp_p
     assert loaded["invention_title"] == "一种测试材料制备方法"
     assert loaded["five_doc_mode"] == "ckeditor"
     assert len(loaded["drawings"]) == 1
-    assert loaded["ckeditor_content"]["claims"].startswith("<ol>")
+    assert loaded["ckeditor_content"]["claims"].startswith("<p>1.")
     assert json.loads((output / "evidence-ledger.json").read_text(encoding="utf-8"))[0]["id"] == "E001"
 
 

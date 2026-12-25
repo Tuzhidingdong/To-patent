@@ -47,7 +47,7 @@ def test_export_ckeditor_fragments_are_clean_and_escape_text(tmp_path):
     assert set(fragments) == {"claims", "description", "drawings", "abstract"}
     claims = fragments["claims"].read_text(encoding="utf-8")
     drawings = fragments["drawings"].read_text(encoding="utf-8")
-    assert claims.startswith("<ol>") and "<li>" in claims
+    assert claims.startswith("<p>1.") and "<p>2." in claims
     assert "<script" not in claims and "<style" not in claims
     assert "<figure><img src=" in drawings
     assert "data:image/png;base64," in drawings
