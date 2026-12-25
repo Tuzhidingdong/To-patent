@@ -28,7 +28,7 @@ def _items(value: Any, field: str) -> list[str]:
     return result
 
 
-def _drawings(value: Any) -> list[DrawingSpec]:
+def _drawings(value: Any, base_dir: Path | None = None) -> list[DrawingSpec]:
     if not isinstance(value, list) or not value:
         raise ValueError("drawings must be a non-empty JSON array.")
     result = []
@@ -43,6 +43,19 @@ def _drawings(value: Any) -> list[DrawingSpec]:
         caption = str(item.get("caption") or item.get("title") or item.get("description") or "").strip()
         if not caption:
             raise ValueError(f"drawings[{index - 1}] is missing caption/title.")
+        figure_type = str(item.get("type") or item.get("figure_type") or "flowchart").lower()
+        if figure_type not in {"flowchart", "source_image"}:
+            raise ValueError(f"drawings[{index - 1}].type must be 'flowchart' or 'source_image'.")
+        source_image = item.get("source_image")
+        if figure_type == "source_image":
+            if not str(source_image or "").strip():
+                raise ValueError(f"drawings[{index - 1}] of type source_image requires source_image.")
+            image_path = Path(str(source_image)).expanduser()
+            if not image_path.is_absolute() and base_dir is not None:
+                image_path = base_dir / image_path
+            source_image = str(image_path.resolve())
+            if not image_path.is_file():
+                raise ValueError(f"drawings[{index - 1}].source_image does not exist: {image_path}")
         raw_nodes = item.get("nodes") or []
         raw_edges = item.get("edges") or []
         if not isinstance(raw_nodes, list) or not isinstance(raw_edges, list):
@@ -74,16 +87,21 @@ def _drawings(value: Any) -> list[DrawingSpec]:
         labels = item.get("node_labels")
         if labels is None:
             labels = [node.get("label", "") for node in raw_nodes]
-        if not isinstance(labels, list) or not labels or any(not str(label).strip() for label in labels):
+        if figure_type == "flowchart" and (
+            not isinstance(labels, list) or not labels or any(not str(label).strip() for label in labels)
+        ):
             raise ValueError(
                 f"drawings[{index - 1}] must provide non-empty node_labels or structured nodes with labels."
             )
+        if figure_type == "source_image" and (raw_nodes or raw_edges):
+            raise ValueError(f"drawings[{index - 1}] source_image entries must not include flowchart nodes or edges.")
         orientation = str(item.get("orientation", "horizontal")).lower()
         if orientation not in {"horizontal", "vertical"}:
             raise ValueError(f"drawings[{index - 1}].orientation must be horizontal or vertical.")
         result.append(DrawingSpec(
-            number, caption, tuple(str(label) for label in labels),
-            tuple(dict(node) for node in raw_nodes), tuple(dict(edge) for edge in raw_edges), orientation
+            number, caption, tuple(str(label) for label in (labels or [])),
+            tuple(dict(node) for node in raw_nodes), tuple(dict(edge) for edge in raw_edges), orientation,
+            figure_type, str(source_image) if source_image else None,
         ))
     numbers = [item.number for item in result]
     if numbers != list(range(1, len(result) + 1)):
@@ -153,8 +171,10 @@ def compile_draft_json(draft_json: str | Path, output_dir: str | Path, *, allow_
     payload = json.loads(raw.decode("utf-8-sig"))
     if not isinstance(payload, dict):
         raise ValueError("draft JSON root must be an object.")
-    required = ("title", "claims", "abstract", "drawings", "evidence_ledger")
+    required = ("title", "claims", "abstract", "evidence_ledger")
     missing = [key for key in required if key not in payload]
+    if "drawings" not in payload and "figures" not in payload:
+        missing.append("figures or drawings")
     if "description_paragraphs" not in payload and "specification" not in payload:
         missing.append("description_paragraphs or specification")
     if missing:
@@ -181,7 +201,10 @@ def compile_draft_json(draft_json: str | Path, output_dir: str | Path, *, allow_
         description_paragraphs=paragraphs,
         abstract=abstract,
         formulas=formulas,
-        drawings=_drawings(payload["drawings"]),
+        drawings=_drawings(
+            payload.get("figures", payload.get("drawings")),
+            base_dir=source.parent,
+        ),
         limitations=[str(item) for item in payload.get("limitations", [])],
         specification_sections=specification_sections,
         formula_ids=formula_ids,

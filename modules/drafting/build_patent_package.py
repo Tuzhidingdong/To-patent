@@ -57,8 +57,8 @@ def validate(data: dict) -> None:
         raise ValueError(
             f"abstract_figure_number {abstract_figure_number} does not reference an existing figure"
         )
-    if not figure.get("complete_claim_flow"):
-        raise ValueError("The abstract figure must be a complete principal claim flow")
+    if figure.get("type") != "source_image" and not figure.get("complete_claim_flow"):
+        raise ValueError("The abstract figure must be a complete principal claim flow or a source_image figure")
     if source_analysis.get("contains_methodology_figures"):
         methodology = [item for item in data["figures"] if item.get("type") == "methodology"]
         if not methodology:
@@ -130,6 +130,19 @@ def main() -> int:
         if part in {"specification", "abstract", "abstract-figure", "all"}:
             command.extend(["--figure-dir", str(figure_dir)])
         run(command)
+
+    try:
+        from .validator import validate_docx_visuals
+    except ImportError:
+        from validator import validate_docx_visuals
+    visual_issues = []
+    for output in outputs.values():
+        if output.is_file():
+            visual_issues.extend(validate_docx_visuals(output))
+    visual_errors = [issue for issue in visual_issues if issue.level == "ERROR"]
+    if visual_errors:
+        details = "; ".join(f"{issue.code}: {issue.message}" for issue in visual_errors)
+        raise SystemExit("DOCX visual validation failed: " + details)
 
     claims_text = args.output_dir / f"{args.prefix}-权利要求书.txt"
     claims_text.write_text(

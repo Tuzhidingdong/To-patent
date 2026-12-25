@@ -10,6 +10,10 @@ from pathlib import Path
 from typing import Mapping
 
 from .models import DrawingSpec, FiveBookBundle, InventionPlan, PatentDraft
+from .docx_visual import (
+    add_scaled_picture, apply_docx_visual_defaults, set_document_runs_black,
+ )
+from .prepare_patent_figure import prepare_patent_figure
 from .validator import (
     MAX_DRAWING_BATCH_BYTES, MAX_DRAWING_HEIGHT, MAX_DRAWING_WIDTH,
     validate_five_books,
@@ -203,6 +207,29 @@ def build_draft(plan: InventionPlan) -> PatentDraft:
     )
 
 
+def _add_plain_black_title(document, text: str) -> None:
+    """Add a centered black title without the decorated Word Title style."""
+    from docx.enum.text import WD_ALIGN_PARAGRAPH
+    from .docx_visual import set_run_black
+
+    from docx.enum.style import WD_STYLE_TYPE
+
+    style_name = "PatentCoverTitle"
+    try:
+        title_style = document.styles[style_name]
+    except KeyError:
+        title_style = document.styles.add_style(style_name, WD_STYLE_TYPE.PARAGRAPH)
+        title_style.base_style = document.styles["Normal"]
+    title_style.paragraph_format.alignment = WD_ALIGN_PARAGRAPH.CENTER
+    title_style.font.name = "黑体"
+    title_style.font.bold = True
+    paragraph = document.add_paragraph(style=title_style)
+    paragraph.alignment = WD_ALIGN_PARAGRAPH.CENTER
+    run = paragraph.add_run(text)
+    run.bold = True
+    set_run_black(run, font_name="黑体")
+
+
 def write_five_books(
     draft: PatentDraft,
     output_dir: str | Path,
@@ -224,22 +251,31 @@ def write_five_books(
     preview_files: list[Path] = []
     submission_files: list[Path] = []
     for spec in specs:
-        source_png = figure_dir / f"figure_{spec.number}-source.png"
-        _make_line_art(source_png, spec)
-        assets = export_drawing_assets(source_png, figure_dir, f"figure_{spec.number}")
+        if spec.figure_type == "source_image":
+            if not spec.source_image:
+                raise ValueError(f"Figure {spec.number} source_image path is required.")
+            assets = prepare_patent_figure(
+                spec.source_image, figure_dir, f"figure_{spec.number}"
+            )
+        else:
+            source_png = figure_dir / f"figure_{spec.number}-source.png"
+            _make_line_art(source_png, spec)
+            assets = export_drawing_assets(source_png, figure_dir, f"figure_{spec.number}")
+            source_png.unlink(missing_ok=True)
         preview_files.append(assets["png"])
         submission_files.extend([assets["jpg"], assets["tif"]])
-        source_png.unlink(missing_ok=True)
 
     claims_path = target / "权利要求书.docx"
     claims_doc = Document()
     for number, claim in enumerate(draft.claims, start=1):
         claims_doc.add_paragraph(f"{number}. {claim}")
+    set_document_runs_black(claims_doc)
     claims_doc.save(claims_path)
+    apply_docx_visual_defaults(claims_path)
 
     description_path = target / "说明书.docx"
     desc_doc = Document()
-    desc_doc.add_heading("说明书", 0)
+    _add_plain_black_title(desc_doc, "说明书")
     desc_doc.add_heading(draft.title, level=1)
     sections = _draft_sections(draft)
     formulas_by_id = _formula_map(draft)
@@ -266,29 +302,37 @@ def write_five_books(
                     _add_omml_formula(desc_doc.paragraphs[-1], formula)
                     used_formulas.add(formula_id)
                     next_number += 1
+    set_document_runs_black(desc_doc)
     desc_doc.save(description_path)
+    apply_docx_visual_defaults(description_path)
 
     abstract_path = target / "说明书摘要.docx"
     abstract_doc = Document()
-    abstract_doc.add_heading("说明书摘要", 0)
+    _add_plain_black_title(abstract_doc, "说明书摘要")
     abstract_doc.add_paragraph(draft.abstract)
+    set_document_runs_black(abstract_doc)
     abstract_doc.save(abstract_path)
+    apply_docx_visual_defaults(abstract_path)
 
     drawings_path = target / "说明书附图.docx"
     drawings_doc = Document()
-    drawings_doc.add_heading("说明书附图", 0)
+    _add_plain_black_title(drawings_doc, "说明书附图")
     for spec, figure_path in zip(specs, preview_files):
         drawings_doc.add_paragraph(f"图{spec.number}：{spec.caption}")
-        drawings_doc.add_picture(str(figure_path), width=Inches(5.8))
+        add_scaled_picture(drawings_doc.add_paragraph(), figure_path)
+    set_document_runs_black(drawings_doc)
     drawings_doc.save(drawings_path)
+    apply_docx_visual_defaults(drawings_path)
 
     # Kept as a review-only compatibility artifact. CNIPA submission no longer requires this DOCX.
     abstract_drawing_path = target / "摘要附图-预览.docx"
     abstract_drawing_doc = Document()
-    abstract_drawing_doc.add_heading("摘要附图（预览）", 0)
-    abstract_drawing_doc.add_picture(str(preview_files[0]), width=Inches(5.8))
+    _add_plain_black_title(abstract_drawing_doc, "摘要附图（预览）")
+    add_scaled_picture(abstract_drawing_doc.add_paragraph(), preview_files[0])
     abstract_drawing_doc.add_paragraph(f"图{specs[0].number}：{specs[0].caption}")
+    set_document_runs_black(abstract_drawing_doc)
     abstract_drawing_doc.save(abstract_drawing_path)
+    apply_docx_visual_defaults(abstract_drawing_path)
 
     bundle = FiveBookBundle(
         claims=claims_path, description=description_path, abstract=abstract_path,
@@ -308,6 +352,12 @@ def write_five_books(
             figure_paths=all_figure_files, expected_formula_count=len(draft.formulas),
             max_drawing_batch_bytes=MAX_DRAWING_BATCH_BYTES,
             allow_draft_markers=allow_draft_markers,
+            figure_types={spec.number: spec.figure_type for spec in specs},
+            # Classify only disclosed specification content, not the invention title
+            # or claim labels (e.g. "测试材料" is not evidence of testing).
+            technical_context=" ".join(
+                paragraph for section in sections.values() for paragraph in section
+            ),
         )
         report_path = target / "validation-report.json"
         report_path.write_text(json.dumps(report.to_dict(), ensure_ascii=False, indent=2), encoding="utf-8")

@@ -34,8 +34,8 @@ def validate_figure(
 ) -> list[str]:
     errors = []
     figure_type = figure.get("type")
-    if figure_type not in {"flowchart", "methodology"}:
-        errors.append("type must be 'flowchart' or 'methodology'")
+    if figure_type not in {"flowchart", "methodology", "source_image"}:
+        errors.append("type must be 'flowchart', 'methodology' or 'source_image'")
     if figure.get("orientation", "vertical") not in {"vertical", "horizontal"}:
         errors.append("orientation must be 'vertical' or 'horizontal'")
     claim_number = figure.get("claim_number", 1)
@@ -44,6 +44,15 @@ def validate_figure(
         if claim_number not in steps_by_claim:
             errors.append(f"claim_number {claim_number!r} does not exist")
         available_steps = steps_by_claim.get(claim_number, set())
+
+    figure_token = f"图{figure.get('number')}"
+    if not any(figure_token in str(description) for description in descriptions):
+        errors.append(f"figure description does not reference {figure_token}")
+    if figure_type == "source_image":
+        source_image = figure.get("_resolved_source_image") or figure.get("source_image")
+        if not str(source_image or "").strip() or not Path(str(source_image)).is_file():
+            errors.append("source_image must reference an existing extracted raster image")
+        return errors
 
     nodes = figure.get("nodes", [])
     if not nodes:
@@ -75,10 +84,6 @@ def validate_figure(
             errors.append(f"complete claim flow is missing steps: {missing}")
         if extra:
             errors.append(f"complete claim flow contains extra steps: {extra}")
-
-    figure_token = f"图{figure.get('number')}"
-    if not any(figure_token in str(description) for description in descriptions):
-        errors.append(f"figure description does not reference {figure_token}")
 
     id_set = set(ids)
     incoming = {node_id: 0 for node_id in ids}
@@ -347,6 +352,12 @@ def main() -> int:
 
     steps = claim_step_map(data.get("claims", []))
     descriptions = data.get("specification", {}).get("figure_descriptions", [])
+    for figure in figures:
+        if figure.get("type") == "source_image":
+            source_image = Path(str(figure.get("source_image") or ""))
+            if not source_image.is_absolute():
+                source_image = args.draft.resolve().parent / source_image
+            figure["_resolved_source_image"] = str(source_image.resolve())
     all_errors = []
     for figure in figures:
         errors = validate_figure(figure, steps, descriptions)
@@ -358,6 +369,17 @@ def main() -> int:
 
     args.output_dir.mkdir(parents=True, exist_ok=True)
     for figure in figures:
+        if figure.get("type") == "source_image":
+            try:
+                from .prepare_patent_figure import prepare_patent_figure
+            except ImportError:
+                from prepare_patent_figure import prepare_patent_figure
+            assets = prepare_patent_figure(
+                figure["_resolved_source_image"], args.output_dir,
+                f"figure-{figure['number']}",
+            )
+            print(assets["png"])
+            continue
         output = args.output_dir / f"figure-{figure['number']}.svg"
         output.write_text(render(figure), encoding="utf-8")
         print(output)

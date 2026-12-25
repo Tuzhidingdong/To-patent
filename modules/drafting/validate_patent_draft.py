@@ -8,10 +8,10 @@ from dataclasses import dataclass
 from pathlib import Path
 
 try:
-    from .validator import validate_submission_text
+    from .validator import validate_submission_text, validate_experimental_figure_coverage
     from .audit_claims import audit as audit_claims
 except ImportError:  # Support direct execution as a script as well as python -m.
-    from validator import validate_submission_text
+    from validator import validate_submission_text, validate_experimental_figure_coverage
     from audit_claims import audit as audit_claims
 
 
@@ -269,6 +269,13 @@ def validate(data: dict, *, allow_draft_markers: bool = False) -> list[Finding]:
                     "FIGURE_SOURCE",
                     f"图{figure.get('number')}引用未知来源ID：{source_id}。",
                 )
+        figure_type = str(figure.get("type") or "flowchart").lower()
+        if figure_type not in {"flowchart", "methodology", "source_image"}:
+            add(findings, "ERROR", "FIGURE_TYPE", f"图{figure.get('number')}的type无效：{figure_type}。")
+        if figure_type == "source_image":
+            if not str(figure.get("source_image") or "").strip():
+                add(findings, "ERROR", "SOURCE_IMAGE_PATH", f"图{figure.get('number')}缺少source_image路径。")
+            continue
         end_nodes = set(str(node.get("id")) for node in figure.get("nodes", []))
         for edge in figure.get("edges", []):
             end_nodes.discard(str(edge.get("from")))
@@ -280,6 +287,20 @@ def validate(data: dict, *, allow_draft_markers: bool = False) -> list[Finding]:
                     "VAGUE_FINAL_RESULT",
                     f"图{figure.get('number')}末端节点使用了模糊结果名称。",
                 )
+
+    figure_types = {
+        int(item.get("number")): str(item.get("type") or "flowchart").lower()
+        for item in figures if isinstance(item.get("number"), int)
+    }
+    # Titles and claim names can contain lexical strings such as "测试材料";
+    # trigger only on substantive specification disclosure.
+    technical_context = json.dumps(spec, ensure_ascii=False)
+    for issue in validate_experimental_figure_coverage(
+        technical_context, figure_types,
+        [str(item) for item in spec.get("figure_descriptions", [])],
+        [str(item) for item in spec.get("embodiments", [])],
+    ):
+        add(findings, issue.level, issue.code, issue.message)
 
     for field in ("technical_field", "background", "embodiments", "figure_descriptions"):
         if not spec.get(field):
