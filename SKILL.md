@@ -25,7 +25,7 @@ Four modes: `draft`, `revise`, `audit`, `submit`. Install requirements with `pyt
    - Ratios must state their basis and units (for example g/mL or g/g); vague exclusions such as “不包括高温焙烧” need an objective temperature/parameter threshold.
    - Use Chinese statutory units throughout; convert gal, psi, inch, ft, lb and °F to lawful SI/Chinese legal units with explicit conversion before release.
    - Put formulas at their point of use with `{{EQ:eq1}}` placeholders so DOCX compilation inserts native OMML inline.
-6. **Compile and validate.**
+6. **Compile and validate.** Formal-submission mode is fail-closed by default; do not pass `--allow-draft-markers` for a filing-ready build. That flag is reserved for internal review and downgrades only draft markers/internal review residue to warnings; source-file/paragraph residue and non-statutory units remain hard errors.
    ```powershell
    python to_patent.py --mode draft --draft-json .\draft.json --output-dir .\case-output
    ```

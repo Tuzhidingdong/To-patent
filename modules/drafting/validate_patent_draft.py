@@ -157,22 +157,40 @@ def validate(data: dict, *, allow_draft_markers: bool = False) -> list[Finding]:
     source_analysis = data.get("source_analysis", {})
     spec = data.get("specification", {})
 
-    # Formal text only: source file names and anchors in evidence/source ledgers
-    # are provenance metadata and must not be mistaken for residuals in the books.
+    # Scan only text that is rendered into the formal books. Source IDs and
+    # provenance metadata (including equation/figure source_ids) stay in ledgers.
     formal_parts = [str(data.get("title", "")), str(data.get("abstract", ""))]
     formal_parts.extend(str(claim.get("text", "")) for claim in claims)
-    def collect_formal(value):
+
+    def append_body(value):
         if isinstance(value, dict):
             for nested in value.values():
-                collect_formal(nested)
+                append_body(nested)
         elif isinstance(value, list):
             for nested in value:
-                collect_formal(nested)
+                append_body(nested)
         elif value is not None:
             formal_parts.append(str(value))
-    collect_formal(spec)
+
+    for field in ("technical_field", "background", "figure_descriptions", "embodiments"):
+        append_body(spec.get(field, []))
+    invention_body = spec.get("invention_content", {})
+    if isinstance(invention_body, dict):
+        for field in ("problem", "solution", "beneficial_effects"):
+            append_body(invention_body.get(field, []))
+    for equation in spec.get("equations", []):
+        if isinstance(equation, dict):
+            append_body(equation.get("latex", ""))
+            append_body(equation.get("description", ""))
     for figure in data.get("figures", []):
-        collect_formal(figure)
+        if not isinstance(figure, dict):
+            continue
+        append_body(figure.get("title", ""))
+        append_body(figure.get("caption", ""))
+        for node in figure.get("nodes", []):
+            if isinstance(node, dict):
+                append_body(node.get("label", ""))
+
     for issue in validate_submission_text("\n".join(formal_parts), allow_draft_markers=allow_draft_markers):
         add(findings, issue.level, issue.code, issue.message)
 

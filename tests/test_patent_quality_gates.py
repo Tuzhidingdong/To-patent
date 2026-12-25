@@ -295,3 +295,37 @@ def test_specification_chapters_reject_duplicate_required_headings():
         ["技术领域", "背景技术", "发明内容", "附图说明", "具体实施方式", "背景技术"]
     )
     assert any(item.code == "SPEC_SECTION_ORDER" for item in issues)
+
+
+def test_compile_marker_is_error_by_default_and_warning_only_with_explicit_flag(tmp_path):
+    source = _compliant_draft(tmp_path / "marked.json")
+    payload = json.loads(source.read_text(encoding="utf-8"))
+    payload["specification"]["technical_field"] = ["本申请涉及材料制备技术领域。[TO CONFIRM]"]
+    source.write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
+
+    with pytest.raises(ValueError, match="DRAFT_MARKER"):
+        compile_draft_json(source, tmp_path / "formal")
+
+    report = compile_draft_json(source, tmp_path / "review", allow_draft_markers=True)
+    validation = json.loads(Path(report["five_books"]["validation_report"]).read_text(encoding="utf-8"))
+    marker_issues = [item for item in validation["issues"] if item["code"] == "DRAFT_MARKER"]
+    assert marker_issues and all(item["level"] == "WARNING" for item in marker_issues)
+    assert validation["valid"] is True
+
+
+def test_draft_flag_never_downgrades_source_residue_or_illegal_units():
+    issues = validate_submission_text(
+        "本申请公开一种方法。[TO CONFIRM] 参见Manuscript.pdf，使用2 gal溶剂。",
+        allow_draft_markers=True,
+    )
+    levels = {item.code: item.level for item in issues}
+    assert levels["DRAFT_MARKER"] == "WARNING"
+    assert levels["SOURCE_FILE_RESIDUE"] == "ERROR"
+    assert levels["ILLEGAL_UNIT"] == "ERROR"
+
+
+def test_exclusion_with_explicit_temperature_is_not_reported_as_vague():
+    findings = audit_claims(
+        "1. 一种材料制备方法，其特征在于，处理步骤不包括温度高于600℃的高温焙烧。"
+    )
+    assert not any(item.code == "VAGUE_EXCLUSION" for item in findings)
