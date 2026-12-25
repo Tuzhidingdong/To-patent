@@ -292,10 +292,9 @@ def validate(data: dict, *, allow_draft_markers: bool = False) -> list[Finding]:
         int(item.get("number")): str(item.get("type") or "flowchart").lower()
         for item in figures if isinstance(item.get("number"), int)
     }
-    technical_context = " ".join([
-        str(data.get("title", "")), *(str(item.get("text", "")) for item in claims),
-        json.dumps(spec, ensure_ascii=False),
-    ])
+    # Titles and claim names can contain lexical strings such as "测试材料";
+    # trigger only on substantive specification disclosure.
+    technical_context = json.dumps(spec, ensure_ascii=False)
     for issue in validate_experimental_figure_coverage(
         technical_context, figure_types,
         [str(item) for item in spec.get("figure_descriptions", [])],
