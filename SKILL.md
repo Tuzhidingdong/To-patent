@@ -127,3 +127,14 @@ Run `pytest core/ tests/ -m "not network"`.
 ## Upstream attribution
 
 See `NOTICE.md` for file-level attribution and licenses. Do not copy code from a reviewed source without a compatible license.
+
+
+## 五书 DOCX 视觉质量与实验数据附图（强制要求）
+
+- 五书 DOCX 的标题、小标题、正文、图题、页眉页脚及样式定义必须使用显式纯黑（RGB `000000`）；不得依赖 Word 默认 Heading 主题颜色或保留非黑色 `themeColor`。中文字体统一使用宋体/黑体，不得依赖主题字体回退。
+- 所有含图片的段落必须居中、单倍行距（`WD_LINE_SPACING.SINGLE`）、段前段后间距合理、首行缩进为零；禁止固定值（exactly）行距。图片按等比例缩放，DOCX 安全版心不超过 15.0 cm × 20.5 cm，宽高双限幅，不能只限制宽度。
+- `drawings` / `figures` 支持两类附图：`flowchart`（由结构化节点和连线生成）与 `source_image`（从论文 DOCX 的 `word/media/` 解包或 PDF 提取的原始实验图、或基于真实实验数据重绘的图）。数据图字段示例：`{"type":"source_image","number":2,"caption":"实施例1的XRD衍射图","source_image":"extracted/figure-2.png"}`。路径必须指向实际存在的图像文件；不得伪造或凭空生成实验结果。
+- 使用 `python -m modules.drafting.prepare_patent_figure SOURCE --output-dir compiled/figures` 将实验图裁去白边、去除浅灰底并输出 300 DPI 灰度 PNG/JPG 与 1-bit TIFF；处理后检查坐标轴、刻度、图例和曲线没有丢失。JPG 使用 L 模式，TIF 使用 1-bit 模式；缩放上限为 16.5 cm × 24.5 cm。
+- 凡材料、化学、催化、电池、电极、工艺或器件专利明确涉及实验、表征或性能测试，附图不得只有文字流程图：必须包含支撑实施例的核心实验数据图。每张 `source_image` 数据图都必须在说明书“附图说明”和“具体实施方式”中以相同图号一一对应引用。
+- 生成 DOCX 后必须执行 XML 视觉门禁，并生成逐页预览供肉眼检查：`python -m modules.drafting.render_preview compiled/五书/权利要求书.docx compiled/五书/说明书.docx compiled/五书/说明书摘要.docx compiled/五书/说明书附图.docx compiled/五书/摘要附图-预览.docx --output-dir compiled/preview_pages`。工具优先使用 Windows Word COM，其他环境使用 LibreOffice；若两者均不可用，必须报告转换依赖缺失，不能声称已完成页面渲染。
+- 预览检查必须逐页确认无彩色字、无图片裁切、无跨页异常和无空白/重叠图页；任何视觉问题修复后重新生成预览与验证报告。
