@@ -57,8 +57,8 @@ def validate(data: dict) -> None:
         raise ValueError(
             f"abstract_figure_number {abstract_figure_number} does not reference an existing figure"
         )
-    if not figure.get("complete_claim_flow"):
-        raise ValueError("The abstract figure must be a complete principal claim flow")
+    if figure.get("type") != "source_image" and not figure.get("complete_claim_flow"):
+        raise ValueError("The abstract figure must be a complete principal claim flow or a source_image figure")
     if source_analysis.get("contains_methodology_figures"):
         methodology = [item for item in data["figures"] if item.get("type") == "methodology"]
         if not methodology:
