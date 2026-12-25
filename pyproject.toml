@@ -26,6 +26,8 @@ test = ["pytest>=8,<9"]
 [project.scripts]
 to-patent = "to_patent:main"
 to-patent-global-audit = "modules.global_audit.cli:main"
+to-patent-prepare-figure = "modules.drafting.prepare_patent_figure:main"
+to-patent-render-preview = "modules.drafting.render_preview:main"
 
 [tool.setuptools]
 py-modules = ["to_patent"]
