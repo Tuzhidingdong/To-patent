@@ -3,6 +3,7 @@
 
 import argparse
 import json
+import re
 from pathlib import Path
 
 from docx import Document
@@ -12,7 +13,14 @@ from docx.oxml import OxmlElement
 from docx.oxml.ns import qn
 from docx.shared import Cm, Pt
 
-from math_to_omml import latex_to_omml
+try:
+    from .math_to_omml import latex_to_omml
+    from .validator import validate_submission_text
+    from .audit_claims import audit as audit_claims
+except ImportError:  # Preserve direct script execution.
+    from math_to_omml import latex_to_omml
+    from validator import validate_submission_text
+    from audit_claims import audit as audit_claims
 
 
 def set_run_font(run, name: str, size: float, bold: bool = False) -> None:
@@ -29,12 +37,35 @@ def add_heading(document: Document, text: str, level: int = 1) -> None:
     set_run_font(run, "宋体", 16 if level == 1 else 14, bold=True)
 
 
-def add_body(document: Document, text: str, indent: bool = True) -> None:
+def add_body(
+    document: Document,
+    text: str,
+    indent: bool = True,
+    equations: dict[str, dict] | None = None,
+) -> None:
     paragraph = document.add_paragraph()
     paragraph.paragraph_format.line_spacing = 1.5
     if indent:
         paragraph.paragraph_format.first_line_indent = Cm(0.74)
-    run = paragraph.add_run(str(text))
+    equation_map = equations or {}
+    value = str(text)
+    cursor = 0
+    for match in re.finditer(r"\{\{EQ:([A-Za-z][A-Za-z0-9_-]*)\}\}", value):
+        run = paragraph.add_run(value[cursor:match.start()])
+        set_run_font(run, "宋体", 12)
+        equation = equation_map.get(match.group(1))
+        if equation is None:
+            raise ValueError(f"Unknown inline equation placeholder: {{EQ:{match.group(1)}}}")
+        latex = equation.get("latex")
+        if not latex:
+            raise ValueError(f"Equation {match.group(1)} has no latex source for native Office Math")
+        converted = latex_to_omml(latex)
+        math = converted.find("{http://schemas.openxmlformats.org/officeDocument/2006/math}oMath")
+        if math is None:
+            raise ValueError(f"Equation {match.group(1)} converter returned no native m:oMath element")
+        paragraph._p.append(math)
+        cursor = match.end()
+    run = paragraph.add_run(value[cursor:])
     set_run_font(run, "宋体", 12)
 
 
@@ -80,60 +111,56 @@ def configure(document: Document) -> None:
 
 
 def add_claims(document: Document, claims: list[dict]) -> None:
-    add_heading(document, "权利要求书")
     for claim in claims:
         add_body(document, f"{claim['number']}. {claim['text']}", indent=False)
 
 
 def add_specification(document: Document, data: dict, figure_dir: Path | None = None) -> None:
     add_heading(document, "说明书")
-    add_heading(document, data.get("title", "[TO CONFIRM: title]"), level=2)
+    add_heading(document, data.get("title", ""), level=2)
     spec = data.get("specification", {})
-    sections = [
+    invention = spec.get("invention_content", {})
+    equations = {
+        str(item.get("id") or f"eq{index}"): item
+        for index, item in enumerate(spec.get("equations", []), start=1)
+    }
+    chapters = (
         ("技术领域", spec.get("technical_field", [])),
         ("背景技术", spec.get("background", [])),
-    ]
-    invention = spec.get("invention_content", {})
-    sections.extend(
-        [
-            ("发明内容", invention.get("problem", []) + invention.get("solution", [])),
-            ("有益效果", invention.get("beneficial_effects", [])),
-            ("附图说明", spec.get("figure_descriptions", [])),
-        ]
+        ("发明内容", list(invention.get("problem", [])) + list(invention.get("solution", [])) + list(invention.get("beneficial_effects", []))),
+        ("附图说明", spec.get("figure_descriptions", [])),
+        ("具体实施方式", spec.get("embodiments", [])),
     )
-    for heading, paragraphs in sections:
+    used: set[str] = set()
+    for heading, paragraphs in chapters:
         add_heading(document, heading, level=2)
-        for paragraph in paragraphs:
-            add_body(document, paragraph)
-
-    equations = spec.get("equations", [])
-    if equations:
-        add_heading(document, "公式及符号说明", level=2)
-        for equation in equations:
-            add_equation(document, equation)
-
+        for paragraph_text in paragraphs:
+            value = str(paragraph_text)
+            add_body(document, value, equations=equations)
+            used.update(re.findall(r"\{\{EQ:([A-Za-z][A-Za-z0-9_-]*)\}\}", value))
+        if heading == "发明内容":
+            for equation_id, equation in equations.items():
+                if equation_id not in used:
+                    paragraph = document.add_paragraph()
+                    paragraph.paragraph_format.line_spacing = 1.5
+                    run = paragraph.add_run(f"相关参数关系如下（{equation_id}）：")
+                    set_run_font(run, "宋体", 12)
+                    latex = equation.get("latex")
+                    if not latex:
+                        raise ValueError(f"Equation {equation_id} has no latex source for native Office Math")
+                    paragraph._p.append(latex_to_omml(latex))
+                    used.add(equation_id)
     if figure_dir:
-        figures = data.get("figures", [])
-        if figures:
-            add_heading(document, "说明书附图", level=2)
-        for figure in figures:
+        for figure in data.get("figures", []):
             image = figure_dir / f"figure-{figure['number']}.png"
-            if not image.exists():
-                continue
-            paragraph = document.add_paragraph()
-            paragraph.alignment = WD_ALIGN_PARAGRAPH.CENTER
-            run = paragraph.add_run()
-            run.add_picture(str(image), width=Cm(14))
-            caption = document.add_paragraph()
-            caption.alignment = WD_ALIGN_PARAGRAPH.CENTER
-            caption_run = caption.add_run(f"图{figure['number']} {figure.get('title', '')}")
-            set_run_font(caption_run, "宋体", 11)
-
-    add_heading(document, "具体实施方式", level=2)
-    for embodiment in spec.get("embodiments", []):
-        add_heading(document, embodiment.get("heading", "实施例"), level=2)
-        for paragraph in embodiment.get("paragraphs", []):
-            add_body(document, paragraph)
+            if image.exists():
+                paragraph = document.add_paragraph()
+                paragraph.alignment = WD_ALIGN_PARAGRAPH.CENTER
+                paragraph.add_run().add_picture(str(image), width=Cm(14))
+                caption = document.add_paragraph()
+                caption.alignment = WD_ALIGN_PARAGRAPH.CENTER
+                run = caption.add_run(f"图{figure['number']} {figure.get('title', '')}")
+                set_run_font(run, "宋体", 11)
 
 
 def add_figure(
@@ -236,14 +263,72 @@ def add_review_appendix(document: Document, data: dict) -> None:
             add_body(document, f"- {item}", indent=False)
 
 
-def validate(data: dict) -> None:
+def validate(data: dict, *, allow_draft_markers: bool = False) -> None:
     required = ("title", "claims", "specification", "abstract")
     missing = [key for key in required if key not in data]
     if missing:
         raise ValueError(f"Missing required keys: {', '.join(missing)}")
+    if not data["claims"]:
+        raise ValueError("A formal claims book must contain at least one claim.")
     numbers = [claim.get("number") for claim in data["claims"]]
     if numbers != list(range(1, len(numbers) + 1)):
         raise ValueError(f"Claim numbers must be consecutive integers starting at 1: {numbers}")
+    spec = data["specification"]
+    if not isinstance(spec, dict):
+        raise ValueError("specification must be an object containing five CNIPA chapters.")
+    required_chapters = ("technical_field", "background", "invention_content", "figure_descriptions", "embodiments")
+    missing_chapters = [key for key in required_chapters if key not in spec]
+    if missing_chapters:
+        raise ValueError("Specification is missing required CNIPA chapters: " + ", ".join(missing_chapters))
+    if not isinstance(spec.get("invention_content"), dict):
+        raise ValueError("specification.invention_content must be an object.")
+    if not str(data.get("title") or "").strip():
+        raise ValueError("A confirmed invention title is required.")
+    expected = ["技术领域", "背景技术", "发明内容", "附图说明", "具体实施方式"]
+    chapter_order = spec.get("chapter_order", expected)
+    if chapter_order != expected:
+        raise ValueError("Specification chapters must be in CNIPA five-chapter order.")
+
+    formal_parts = [str(data.get("title", "")), str(data.get("abstract", ""))]
+    formal_parts.extend(
+        f"{claim.get('number')}. {claim.get('text', '')}" for claim in data["claims"]
+    )
+
+    def collect(value):
+        if isinstance(value, dict):
+            for nested in value.values():
+                collect(nested)
+        elif isinstance(value, list):
+            for nested in value:
+                collect(nested)
+        elif value is not None:
+            formal_parts.append(str(value))
+
+    for field in ("technical_field", "background", "figure_descriptions", "embodiments"):
+        collect(spec.get(field, []))
+    invention = spec.get("invention_content", {})
+    for field in ("problem", "solution", "beneficial_effects"):
+        collect(invention.get(field, []))
+    for equation in spec.get("equations", []):
+        if isinstance(equation, dict):
+            collect(equation.get("latex", ""))
+            collect(equation.get("description", ""))
+    for figure in data.get("figures", []):
+        if isinstance(figure, dict):
+            collect(figure.get("title", figure.get("caption", "")))
+
+    issues = validate_submission_text("\n".join(formal_parts), allow_draft_markers=allow_draft_markers)
+    claim_text = "\n".join(
+        f"{claim.get('number')}. {claim.get('text', '')}" for claim in data["claims"]
+    )
+    for finding in audit_claims(claim_text):
+        level = "WARNING" if allow_draft_markers and finding.code == "PLACEHOLDER" else finding.level
+        if level == "ERROR":
+            raise ValueError(f"Claim validation failed: {finding.code}: {finding.message}")
+    errors = [issue for issue in issues if issue.level == "ERROR"]
+    if errors:
+        details = "; ".join(f"{issue.code}: {issue.message}" for issue in errors)
+        raise ValueError("Formal patent text validation failed: " + details)
 
 
 def main() -> int:
@@ -261,10 +346,15 @@ def main() -> int:
         type=Path,
         help="Directory containing figure-N.png images for the specification",
     )
+    parser.add_argument(
+        "--allow-draft-markers",
+        action="store_true",
+        help="Downgrade draft/internal review markers only; source residues and illegal units still fail.",
+    )
     args = parser.parse_args()
 
     data = json.loads(args.draft.read_text(encoding="utf-8"))
-    validate(data)
+    validate(data, allow_draft_markers=args.allow_draft_markers)
     document = Document()
     configure(document)
     if args.part == "claims":
@@ -281,7 +371,6 @@ def main() -> int:
         add_specification(document, data, args.figure_dir)
         document.add_page_break()
         add_abstract(document, data, args.figure_dir)
-        add_review_appendix(document, data)
     args.output.parent.mkdir(parents=True, exist_ok=True)
     document.save(args.output)
     print(args.output)

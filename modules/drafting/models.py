@@ -118,6 +118,8 @@ class PatentDraft:
     formulas: list[str] = field(default_factory=list)
     drawings: list[DrawingSpec] = field(default_factory=list)
     limitations: list[str] = field(default_factory=list)
+    specification_sections: dict[str, list[str]] = field(default_factory=dict)
+    formula_ids: list[str] = field(default_factory=list)
 
 
 @dataclass(frozen=True)

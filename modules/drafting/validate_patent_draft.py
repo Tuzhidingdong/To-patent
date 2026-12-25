@@ -7,6 +7,13 @@ import re
 from dataclasses import dataclass
 from pathlib import Path
 
+try:
+    from .validator import validate_submission_text
+    from .audit_claims import audit as audit_claims
+except ImportError:  # Support direct execution as a script as well as python -m.
+    from validator import validate_submission_text
+    from audit_claims import audit as audit_claims
+
 
 SOURCE_ID = re.compile(r"^[PEFC]\d{3,}$")
 PLACEHOLDER = re.compile(r"\[(?:TO CONFIRM|待确认)[^\]]*\]", re.IGNORECASE)
@@ -31,7 +38,7 @@ def add(findings: list[Finding], level: str, code: str, message: str) -> None:
     findings.append(Finding(level, code, message))
 
 
-def validate(data: dict) -> list[Finding]:
+def validate(data: dict, *, allow_draft_markers: bool = False) -> list[Finding]:
     findings: list[Finding] = []
     required = (
         "title",
@@ -66,7 +73,7 @@ def validate(data: dict) -> list[Finding]:
         if PLACEHOLDER.search(text):
             add(
                 findings,
-                "ERROR",
+                "WARNING" if allow_draft_markers else "ERROR",
                 "CLAIM_PLACEHOLDER",
                 f"权利要求{claim.get('number')}仍含待确认标记。",
             )
@@ -149,6 +156,56 @@ def validate(data: dict) -> list[Finding]:
 
     source_analysis = data.get("source_analysis", {})
     spec = data.get("specification", {})
+
+    # Scan only text that is rendered into the formal books. Source IDs and
+    # provenance metadata (including equation/figure source_ids) stay in ledgers.
+    formal_parts = [str(data.get("title", "")), str(data.get("abstract", ""))]
+    formal_parts.extend(str(claim.get("text", "")) for claim in claims)
+
+    def append_body(value):
+        if isinstance(value, dict):
+            for nested in value.values():
+                append_body(nested)
+        elif isinstance(value, list):
+            for nested in value:
+                append_body(nested)
+        elif value is not None:
+            formal_parts.append(str(value))
+
+    for field in ("technical_field", "background", "figure_descriptions", "embodiments"):
+        append_body(spec.get(field, []))
+    invention_body = spec.get("invention_content", {})
+    if isinstance(invention_body, dict):
+        for field in ("problem", "solution", "beneficial_effects"):
+            append_body(invention_body.get(field, []))
+    for equation in spec.get("equations", []):
+        if isinstance(equation, dict):
+            append_body(equation.get("latex", ""))
+            append_body(equation.get("description", ""))
+    for figure in data.get("figures", []):
+        if not isinstance(figure, dict):
+            continue
+        append_body(figure.get("title", ""))
+        append_body(figure.get("caption", ""))
+        for node in figure.get("nodes", []):
+            if isinstance(node, dict):
+                append_body(node.get("label", ""))
+
+    for issue in validate_submission_text("\n".join(formal_parts), allow_draft_markers=allow_draft_markers):
+        add(findings, issue.level, issue.code, issue.message)
+
+    claim_text = "\n".join(f"{claim.get('number')}. {claim.get('text', '')}" for claim in claims)
+    for claim_finding in audit_claims(claim_text):
+        level = (
+            "WARNING" if allow_draft_markers and claim_finding.code == "PLACEHOLDER"
+            else claim_finding.level
+        )
+        add(findings, level, claim_finding.code, claim_finding.message)
+
+    expected_chapters = ["技术领域", "背景技术", "发明内容", "附图说明", "具体实施方式"]
+    chapter_order = spec.get("chapter_order") or spec.get("section_order") or expected_chapters
+    if chapter_order != expected_chapters:
+        add(findings, "ERROR", "SPEC_CHAPTER_ORDER", "说明书章节必须严格按技术领域、背景技术、发明内容、附图说明、具体实施方式排列。")
     equations = spec.get("equations", [])
     formula_inventory = data.get("formula_inventory", [])
     for item in formula_inventory:
@@ -292,10 +349,12 @@ def main() -> int:
     parser.add_argument("draft", type=Path, help="UTF-8 structured patent draft JSON")
     parser.add_argument("--report", type=Path, help="Write the validation report to a file")
     parser.add_argument("--json", action="store_true", help="Print findings as JSON")
+    parser.add_argument("--allow-draft-markers", action="store_true",
+                        help="Downgrade [TO CONFIRM]/internal review markers to warnings; other formal gates remain hard failures.")
     args = parser.parse_args()
 
     data = json.loads(args.draft.read_text(encoding="utf-8"))
-    findings = validate(data)
+    findings = validate(data, allow_draft_markers=args.allow_draft_markers)
     report = format_report(findings)
     if args.report:
         args.report.parent.mkdir(parents=True, exist_ok=True)
