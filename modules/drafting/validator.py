@@ -328,8 +328,12 @@ def validate_experimental_figure_coverage(
     context = str(technical_context or "")
     domain = re.compile(r"材料|化学|催化|电池|电极|器件|工艺|制备|合成", re.IGNORECASE)
     experiment = re.compile(
-        r"实验|表征|性能|XRD|XPS|SEM|TEM|BET|电化学|\bCV\b|\bEIS\b|"
-        r"循环|稳定性|光谱|衍射|比表面积|催化活性|拉伸强度|导电率|器件效率",
+        r"实验|表征|测试|测量|测定|检测|"
+        r"性能.{0,4}(?:测试|表征|测量|测定|检测|数据)|"
+        r"(?:测试|表征|测量|测定|检测).{0,4}性能|"
+        r"XRD|XPS|SEM|TEM|BET|DSC|TGA|FTIR|Raman|UV.?Vis|PL|ICP|HPLC|"
+        r"电化学|\bCV\b|\bEIS\b|循环测试|循环性能|光谱|衍射|比表面积|"
+        r"催化活性|拉伸强度|导电率|器件效率",
         re.IGNORECASE,
     )
     requires_data = bool(domain.search(context) and experiment.search(context))
