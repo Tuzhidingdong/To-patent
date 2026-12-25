@@ -212,7 +212,18 @@ def _add_plain_black_title(document, text: str) -> None:
     from docx.enum.text import WD_ALIGN_PARAGRAPH
     from .docx_visual import set_run_black
 
-    paragraph = document.add_paragraph()
+    from docx.enum.style import WD_STYLE_TYPE
+
+    style_name = "PatentCoverTitle"
+    try:
+        title_style = document.styles[style_name]
+    except KeyError:
+        title_style = document.styles.add_style(style_name, WD_STYLE_TYPE.PARAGRAPH)
+        title_style.base_style = document.styles["Normal"]
+    title_style.paragraph_format.alignment = WD_ALIGN_PARAGRAPH.CENTER
+    title_style.font.name = "黑体"
+    title_style.font.bold = True
+    paragraph = document.add_paragraph(style=title_style)
     paragraph.alignment = WD_ALIGN_PARAGRAPH.CENTER
     run = paragraph.add_run(text)
     run.bold = True
