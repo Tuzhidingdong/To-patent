@@ -318,7 +318,10 @@ def validate(data: dict, *, allow_draft_markers: bool = False) -> None:
             collect(figure.get("title", figure.get("caption", "")))
 
     issues = validate_submission_text("\\n".join(formal_parts), allow_draft_markers=allow_draft_markers)
-    for finding in audit_claims("\\n".join(formal_parts[len([data.get("title", ""), data.get("abstract", "")]):])):
+    claim_text = "\\n".join(
+        f"{claim.get('number')}. {claim.get('text', '')}" for claim in data["claims"]
+    )
+    for finding in audit_claims(claim_text):
         level = "WARNING" if allow_draft_markers and finding.code == "PLACEHOLDER" else finding.level
         if level == "ERROR":
             raise ValueError(f"Claim validation failed: {finding.code}: {finding.message}")
