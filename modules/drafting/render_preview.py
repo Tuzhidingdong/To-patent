@@ -23,7 +23,15 @@ def _convert_with_word(source: Path, pdf_path: Path) -> bool:
         word.Visible = False
         word.DisplayAlerts = 0
         document = word.Documents.Open(str(source.resolve()), ReadOnly=True, AddToRecentFiles=False)
-        document.SaveAs(str(pdf_path.resolve()), FileFormat=17)
+        pdf_target = str(pdf_path.resolve())
+        pdf_path.unlink(missing_ok=True)
+        try:
+            document.ExportAsFixedFormat(pdf_target, 17)
+        except Exception:
+            pass
+        if pdf_path.is_file():
+            return True
+        document.SaveAs(pdf_target, FileFormat=17)
         return pdf_path.is_file()
     finally:
         if document is not None:
