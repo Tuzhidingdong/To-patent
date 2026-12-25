@@ -105,6 +105,13 @@ def test_source_image_is_supported_by_structured_drawing_schema(tmp_path):
 
 
 def test_experimental_characterization_requires_data_plot_and_paired_references():
+    # Generic process stability wording alone is not a disclosed experiment.
+    non_experimental = validate_experimental_figure_coverage(
+        "一种材料制备方法，现有工艺稳定性不足。",
+        {1: "flowchart"}, ["图1为制备流程图"], ["实施例1按图1进行制备"],
+    )
+    assert non_experimental == []
+
     context = "一种材料制备方法，采用XRD表征并测试循环稳定性。"
     missing = validate_experimental_figure_coverage(
         context, {1: "flowchart"}, ["图1为制备流程图"], ["实施例1按图1进行制备"]
