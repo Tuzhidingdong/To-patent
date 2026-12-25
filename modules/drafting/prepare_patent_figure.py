@@ -268,9 +268,6 @@ def prepare_patent_figure(
 
         if crop is not None:
             crop_box = _resolve_box(crop, gray.width, gray.height, description="crop")
-            crop_check = target / f"{name}_crop_check.png"
-            _write_crop_check(source_path, crop_check, crop_box)
-            paths["crop_check"] = crop_check
         else:
             ink = gray.point(lambda pixel: 255 if pixel < 246 else 0)
             bbox = ink.getbbox()
@@ -282,6 +279,11 @@ def prepare_patent_figure(
                 )
             else:
                 crop_box = (0, 0, gray.width, gray.height)
+
+        # Always provide a source-image review, including automatic whitespace crops.
+        crop_check = target / f"{name}_crop_check.png"
+        _write_crop_check(source_path, crop_check, crop_box)
+        paths["crop_check"] = crop_check
 
         edge_hits = _crop_edge_hits(gray, crop_box)
         if edge_hits:
