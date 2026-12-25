@@ -207,6 +207,18 @@ def build_draft(plan: InventionPlan) -> PatentDraft:
     )
 
 
+def _add_plain_black_title(document, text: str) -> None:
+    """Add a centered black title without the decorated Word Title style."""
+    from docx.enum.text import WD_ALIGN_PARAGRAPH
+    from .docx_visual import set_run_black
+
+    paragraph = document.add_paragraph()
+    paragraph.alignment = WD_ALIGN_PARAGRAPH.CENTER
+    run = paragraph.add_run(text)
+    run.bold = True
+    set_run_black(run, font_name="黑体")
+
+
 def write_five_books(
     draft: PatentDraft,
     output_dir: str | Path,
@@ -285,7 +297,7 @@ def write_five_books(
 
     abstract_path = target / "说明书摘要.docx"
     abstract_doc = Document()
-    abstract_doc.add_heading("说明书摘要", 0)
+    _add_plain_black_title(abstract_doc, "说明书摘要")
     abstract_doc.add_paragraph(draft.abstract)
     set_document_runs_black(abstract_doc)
     abstract_doc.save(abstract_path)
@@ -293,7 +305,7 @@ def write_five_books(
 
     drawings_path = target / "说明书附图.docx"
     drawings_doc = Document()
-    drawings_doc.add_heading("说明书附图", 0)
+    _add_plain_black_title(drawings_doc, "说明书附图")
     for spec, figure_path in zip(specs, preview_files):
         drawings_doc.add_paragraph(f"图{spec.number}：{spec.caption}")
         add_scaled_picture(drawings_doc.add_paragraph(), figure_path)
@@ -304,7 +316,7 @@ def write_five_books(
     # Kept as a review-only compatibility artifact. CNIPA submission no longer requires this DOCX.
     abstract_drawing_path = target / "摘要附图-预览.docx"
     abstract_drawing_doc = Document()
-    abstract_drawing_doc.add_heading("摘要附图（预览）", 0)
+    _add_plain_black_title(abstract_drawing_doc, "摘要附图（预览）")
     add_scaled_picture(abstract_drawing_doc.add_paragraph(), preview_files[0])
     abstract_drawing_doc.add_paragraph(f"图{specs[0].number}：{specs[0].caption}")
     set_document_runs_black(abstract_drawing_doc)
