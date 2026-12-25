@@ -92,12 +92,22 @@ def _find_chinese_font() -> str | None:
         if candidate.is_file():
             return str(candidate)
     roots = [Path("/usr/share/fonts"), Path("/Library/Fonts"), Path("C:/Windows/Fonts")]
-    preferred = ("simsun", "simhei", "notoserifcjk", "notosanscjk", "wqy", "ukai", "uming", "pingfang")
+    preferred = (
+        "simsun", "simhei", "msyh", "simfang", "fangsong", "notoserifcjk",
+        "notosanscjk", "sourcehanserif", "sourcehansans", "droidsansfallback",
+        "wqy", "ukai", "uming", "pingfang", "heiti", "songti",
+    )
     discovered: list[str] = []
     for root in roots:
         if root.is_dir():
             for pattern in ("*.ttf", "*.ttc", "*.otf"):
                 discovered.extend(glob.glob(str(root / "**" / pattern), recursive=True))
+    # Never silently select a Latin-only fallback such as DejaVu or Liberation:
+    # it would render replacement labels as missing-glyph boxes.
+    discovered = [
+        value for value in discovered
+        if any(name in Path(value).name.lower() for name in preferred)
+    ]
     discovered.sort(key=lambda value: (
         next((index for index, name in enumerate(preferred) if name in Path(value).name.lower()), len(preferred)),
         value.lower(),
