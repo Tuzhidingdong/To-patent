@@ -134,7 +134,7 @@ def _paragraph_records(root: etree._Element) -> list[tuple[str, str]]:
 
 def _is_heading_style(style_id: str) -> bool:
     value = (style_id or "").lower()
-    return value.startswith(("heading", "title", "subtitle", "tocheading"))
+    return value.startswith(("heading", "title", "subtitle", "tocheading", "patentcovertitle"))
 
 
 def validate_paragraph_numbering(paragraphs: Sequence[str]) -> list[ValidationIssue]:
