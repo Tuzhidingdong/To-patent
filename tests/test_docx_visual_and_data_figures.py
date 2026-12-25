@@ -120,3 +120,19 @@ def test_experimental_characterization_requires_data_plot_and_paired_references(
         context, {1: "source_image"}, ["图1为XRD图"], ["实施例1的XRD结果如图1所示"]
     )
     assert complete == []
+
+
+
+def test_source_image_schema_accepts_legacy_figures_array_alias(tmp_path):
+    source = _image(tmp_path / "figure.png")
+    figures = _drawings(
+        [{
+            "number": 1,
+            "type": "source_image",
+            "caption": "实验性能图",
+            "source_image": "figure.png",
+        }],
+        base_dir=tmp_path,
+    )
+    assert figures[0].figure_type == "source_image"
+    assert Path(figures[0].source_image) == source.resolve()
