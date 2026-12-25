@@ -434,3 +434,35 @@ def test_formal_text_scan_includes_native_omml_text_nodes(tmp_path):
     records = _paragraph_records(_read_document_xml(path))
     assert "2 gal" in records[0][0]
     assert any(item.code == "ILLEGAL_UNIT" for item in validate_submission_text(records[0][0]))
+
+
+def test_legacy_docx_renderer_enforces_formal_source_residue_and_draft_markers():
+    from modules.drafting.render_patent_docx import validate
+
+    data = {
+        "title": "一种材料制备方法",
+        "claims": [{"number": 1, "text": "一种材料制备方法，其特征在于，包括混合步骤。"}],
+        "specification": {
+            "technical_field": ["本申请涉及材料制备技术领域。"],
+            "background": ["现有技术存在工艺稳定性不足的问题。"],
+            "invention_content": {
+                "problem": ["本申请要解决工艺稳定性不足的问题。"],
+                "solution": ["将原料混合并处理。"],
+                "beneficial_effects": ["提高批次稳定性。"],
+            },
+            "figure_descriptions": ["图1为流程示意图。"],
+            "embodiments": ["实施例1：将原料混合。"],
+        },
+        "abstract": "一种材料制备方法。",
+    }
+    marked = json.loads(json.dumps(data, ensure_ascii=False))
+    marked["specification"]["background"] = ["参见Manuscript.pdf。[TO CONFIRM]"]
+
+    with pytest.raises(ValueError, match="SOURCE_FILE_RESIDUE"):
+        render_data = marked
+        from modules.drafting.render_patent_docx import validate as render_validate
+        render_validate(render_data)
+
+    with pytest.raises(ValueError, match="DRAFT_MARKER"):
+        from modules.drafting.render_patent_docx import validate as render_validate
+        render_validate(marked)

@@ -15,8 +15,12 @@ from docx.shared import Cm, Pt
 
 try:
     from .math_to_omml import latex_to_omml
+    from .validator import validate_submission_text
+    from .audit_claims import audit as audit_claims
 except ImportError:  # Preserve direct script execution.
     from math_to_omml import latex_to_omml
+    from validator import validate_submission_text
+    from audit_claims import audit as audit_claims
 
 
 def set_run_font(run, name: str, size: float, bold: bool = False) -> None:
@@ -259,7 +263,7 @@ def add_review_appendix(document: Document, data: dict) -> None:
             add_body(document, f"- {item}", indent=False)
 
 
-def validate(data: dict) -> None:
+def validate(data: dict, *, allow_draft_markers: bool = False) -> None:
     required = ("title", "claims", "specification", "abstract")
     missing = [key for key in required if key not in data]
     if missing:
@@ -280,12 +284,48 @@ def validate(data: dict) -> None:
         raise ValueError("specification.invention_content must be an object.")
     if not str(data.get("title") or "").strip():
         raise ValueError("A confirmed invention title is required.")
-    chapter_order = spec.get(
-        "chapter_order",
-        ["技术领域", "背景技术", "发明内容", "附图说明", "具体实施方式"],
-    )
-    if chapter_order != ["技术领域", "背景技术", "发明内容", "附图说明", "具体实施方式"]:
+    expected = ["技术领域", "背景技术", "发明内容", "附图说明", "具体实施方式"]
+    chapter_order = spec.get("chapter_order", expected)
+    if chapter_order != expected:
         raise ValueError("Specification chapters must be in CNIPA five-chapter order.")
+
+    formal_parts = [str(data.get("title", "")), str(data.get("abstract", ""))]
+    formal_parts.extend(
+        f"{claim.get('number')}. {claim.get('text', '')}" for claim in data["claims"]
+    )
+
+    def collect(value):
+        if isinstance(value, dict):
+            for nested in value.values():
+                collect(nested)
+        elif isinstance(value, list):
+            for nested in value:
+                collect(nested)
+        elif value is not None:
+            formal_parts.append(str(value))
+
+    for field in ("technical_field", "background", "figure_descriptions", "embodiments"):
+        collect(spec.get(field, []))
+    invention = spec.get("invention_content", {})
+    for field in ("problem", "solution", "beneficial_effects"):
+        collect(invention.get(field, []))
+    for equation in spec.get("equations", []):
+        if isinstance(equation, dict):
+            collect(equation.get("latex", ""))
+            collect(equation.get("description", ""))
+    for figure in data.get("figures", []):
+        if isinstance(figure, dict):
+            collect(figure.get("title", figure.get("caption", "")))
+
+    issues = validate_submission_text("\\n".join(formal_parts), allow_draft_markers=allow_draft_markers)
+    for finding in audit_claims("\\n".join(formal_parts[len([data.get("title", ""), data.get("abstract", "")]):])):
+        level = "WARNING" if allow_draft_markers and finding.code == "PLACEHOLDER" else finding.level
+        if level == "ERROR":
+            raise ValueError(f"Claim validation failed: {finding.code}: {finding.message}")
+    errors = [issue for issue in issues if issue.level == "ERROR"]
+    if errors:
+        details = "; ".join(f"{issue.code}: {issue.message}" for issue in errors)
+        raise ValueError("Formal patent text validation failed: " + details)
 
 
 def main() -> int:
@@ -303,10 +343,15 @@ def main() -> int:
         type=Path,
         help="Directory containing figure-N.png images for the specification",
     )
+    parser.add_argument(
+        "--allow-draft-markers",
+        action="store_true",
+        help="Downgrade draft/internal review markers only; source residues and illegal units still fail.",
+    )
     args = parser.parse_args()
 
     data = json.loads(args.draft.read_text(encoding="utf-8"))
-    validate(data)
+    validate(data, allow_draft_markers=args.allow_draft_markers)
     document = Document()
     configure(document)
     if args.part == "claims":
