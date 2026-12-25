@@ -1,0 +1,150 @@
+"""Shared patent DOCX visual defaults and safe image placement."""
+from __future__ import annotations
+
+import os
+import tempfile
+import zipfile
+from pathlib import Path
+
+from docx.enum.text import WD_ALIGN_PARAGRAPH, WD_LINE_SPACING
+from docx.shared import Cm, Pt, RGBColor
+from lxml import etree
+
+W_NS = "http://schemas.openxmlformats.org/wordprocessingml/2006/main"
+FONT_NAME = "宋体"
+BLACK = RGBColor(0, 0, 0)
+
+
+def set_run_black(run, font_name: str = FONT_NAME) -> None:
+    run.font.name = font_name
+    run.font.color.rgb = BLACK
+    rpr = run._element.get_or_add_rPr()
+    fonts = rpr.rFonts
+    if fonts is None:
+        fonts = etree.SubElement(rpr, f"{{{W_NS}}}rFonts")
+    for key in ("ascii", "hAnsi", "eastAsia", "cs"):
+        fonts.set(f"{{{W_NS}}}{key}", font_name)
+    for key in ("asciiTheme", "hAnsiTheme", "eastAsiaTheme", "cstheme"):
+        fonts.attrib.pop(f"{{{W_NS}}}{key}", None)
+
+
+def format_picture_paragraph(paragraph) -> None:
+    paragraph.alignment = WD_ALIGN_PARAGRAPH.CENTER
+    fmt = paragraph.paragraph_format
+    fmt.line_spacing_rule = WD_LINE_SPACING.SINGLE
+    fmt.space_before = Pt(0)
+    fmt.space_after = Pt(3)
+    fmt.first_line_indent = Cm(0)
+    fmt.left_indent = Cm(0)
+    fmt.right_indent = Cm(0)
+
+
+def add_scaled_picture(paragraph, image_path: str | Path, *,
+                       max_width_cm: float = 15.0, max_height_cm: float = 20.5):
+    from PIL import Image
+
+    path = Path(image_path)
+    if not path.is_file():
+        raise FileNotFoundError(f"Patent drawing image does not exist: {path}")
+    with Image.open(path) as image:
+        width_px, height_px = image.size
+    if width_px <= 0 or height_px <= 0:
+        raise ValueError(f"Patent drawing has invalid dimensions: {path}")
+    max_width_px = max_width_cm * 300.0 / 2.54
+    max_height_px = max_height_cm * 300.0 / 2.54
+    scale = min(max_width_px / width_px, max_height_px / height_px)
+    width_cm = width_px * scale * 2.54 / 300.0
+    height_cm = height_px * scale * 2.54 / 300.0
+    format_picture_paragraph(paragraph)
+    run = paragraph.add_run()
+    set_run_black(run)
+    return run.add_picture(str(path), width=Cm(width_cm), height=Cm(height_cm))
+
+
+def _ensure_child(parent, tag: str):
+    child = parent.find(tag)
+    if child is None:
+        child = etree.SubElement(parent, tag)
+    return child
+
+
+def _normalize_rpr(rpr) -> None:
+    color_tag = f"{{{W_NS}}}color"
+    color = rpr.find(color_tag)
+    if color is None:
+        color = etree.SubElement(rpr, color_tag)
+    color.set(f"{{{W_NS}}}val", "000000")
+    for attr in ("themeColor", "themeTint", "themeShade"):
+        color.attrib.pop(f"{{{W_NS}}}{attr}", None)
+    fonts_tag = f"{{{W_NS}}}rFonts"
+    fonts = rpr.find(fonts_tag)
+    if fonts is None:
+        fonts = etree.SubElement(rpr, fonts_tag)
+    for key in ("ascii", "hAnsi", "eastAsia", "cs"):
+        fonts.set(f"{{{W_NS}}}{key}", FONT_NAME)
+    for key in ("asciiTheme", "hAnsiTheme", "eastAsiaTheme", "cstheme"):
+        fonts.attrib.pop(f"{{{W_NS}}}{key}", None)
+
+
+def _normalize_xml_part(name: str, payload: bytes) -> bytes:
+    root = etree.fromstring(payload)
+    if name == "word/styles.xml":
+        for style in root.xpath(".//w:style", namespaces={"w": W_NS}):
+            _normalize_rpr(_ensure_child(style, f"{{{W_NS}}}rPr"))
+        for rpr in root.xpath(".//w:rPr", namespaces={"w": W_NS}):
+            _normalize_rpr(rpr)
+    if name.startswith(("word/document", "word/header", "word/footer",
+                        "word/footnotes", "word/endnotes")):
+        for run in root.xpath(".//w:r", namespaces={"w": W_NS}):
+            rpr = run.find(f"{{{W_NS}}}rPr")
+            if rpr is None:
+                rpr = etree.Element(f"{{{W_NS}}}rPr")
+                run.insert(0, rpr)
+            _normalize_rpr(rpr)
+        for paragraph in root.xpath(".//w:p[.//w:drawing]", namespaces={"w": W_NS}):
+            ppr = paragraph.find(f"{{{W_NS}}}pPr")
+            if ppr is None:
+                ppr = etree.Element(f"{{{W_NS}}}pPr")
+                paragraph.insert(0, ppr)
+            spacing = _ensure_child(ppr, f"{{{W_NS}}}spacing")
+            spacing.set(f"{{{W_NS}}}line", "240")
+            spacing.set(f"{{{W_NS}}}lineRule", "auto")
+            spacing.set(f"{{{W_NS}}}before", "0")
+            spacing.set(f"{{{W_NS}}}after", "60")
+            indent = _ensure_child(ppr, f"{{{W_NS}}}ind")
+            indent.set(f"{{{W_NS}}}firstLine", "0")
+            indent.set(f"{{{W_NS}}}left", "0")
+            indent.set(f"{{{W_NS}}}right", "0")
+            _ensure_child(ppr, f"{{{W_NS}}}jc").set(f"{{{W_NS}}}val", "center")
+    for element in root.iter():
+        for attr in list(element.attrib):
+            if etree.QName(attr).localname in {
+                "themeColor", "themeTint", "themeShade", "asciiTheme",
+                "hAnsiTheme", "eastAsiaTheme", "cstheme",
+            }:
+                element.attrib.pop(attr, None)
+    return etree.tostring(root, xml_declaration=True, encoding="UTF-8", standalone=True)
+
+
+def apply_docx_visual_defaults(path: str | Path) -> Path:
+    """Normalize all DOCX run/style colors, Chinese fonts and drawing paragraphs."""
+    docx_path = Path(path)
+    if not docx_path.is_file():
+        raise FileNotFoundError(docx_path)
+    fd, temporary_name = tempfile.mkstemp(prefix=f".{docx_path.stem}-",
+                                          suffix=".docx", dir=str(docx_path.parent))
+    os.close(fd)
+    temporary = Path(temporary_name)
+    try:
+        with zipfile.ZipFile(docx_path, "r") as source, zipfile.ZipFile(
+            temporary, "w", compression=zipfile.ZIP_DEFLATED
+        ) as target:
+            for item in source.infolist():
+                payload = source.read(item.filename)
+                if item.filename.endswith(".xml") and item.filename.startswith("word/"):
+                    payload = _normalize_xml_part(item.filename, payload)
+                target.writestr(item, payload)
+        temporary.replace(docx_path)
+    finally:
+        temporary.unlink(missing_ok=True)
+    return docx_path
