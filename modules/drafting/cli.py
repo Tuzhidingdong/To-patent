@@ -4,6 +4,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import re
 from pathlib import Path
 from collections.abc import Sequence
 from typing import Any
@@ -90,7 +91,62 @@ def _drawings(value: Any) -> list[DrawingSpec]:
     return result
 
 
-def compile_draft_json(draft_json: str | Path, output_dir: str | Path) -> dict[str, Any]:
+def _formula_items(value: Any) -> tuple[list[str], list[str]]:
+    if not isinstance(value, list):
+        raise ValueError("formulas must be a JSON array.")
+    latex_values: list[str] = []
+    formula_ids: list[str] = []
+    for index, item in enumerate(value, start=1):
+        if isinstance(item, dict):
+            latex = str(item.get("latex") or item.get("text") or "").strip()
+            formula_id = str(item.get("id") or f"eq{index}").strip()
+        else:
+            latex = str(item or "").strip()
+            formula_id = f"eq{index}"
+        if not latex:
+            raise ValueError(f"formulas[{index - 1}] must contain non-empty latex/text.")
+        if not re.fullmatch(r"[A-Za-z][A-Za-z0-9_-]*", formula_id):
+            raise ValueError(f"formulas[{index - 1}].id must be a simple identifier.")
+        if formula_id in formula_ids:
+            raise ValueError(f"Duplicate formula id: {formula_id}")
+        latex_values.append(latex)
+        formula_ids.append(formula_id)
+    return latex_values, formula_ids
+
+
+def _specification_sections(value: Any) -> dict[str, list[str]]:
+    if value is None:
+        return {}
+    if not isinstance(value, dict):
+        raise ValueError("specification must be a JSON object.")
+    aliases = {
+        "technical_field": ("technical_field", "技术领域"),
+        "background": ("background", "背景技术"),
+        "invention_content": ("invention_content", "发明内容"),
+        "figure_descriptions": ("figure_descriptions", "附图说明"),
+        "embodiments": ("embodiments", "具体实施方式"),
+    }
+    result: dict[str, list[str]] = {}
+    for key, names in aliases.items():
+        raw = next((value[name] for name in names if name in value), [])
+        if isinstance(raw, dict):
+            if key == "invention_content":
+                values = []
+                for subkey in ("problem", "solution", "beneficial_effects"):
+                    values.extend(_items(raw.get(subkey, []), f"specification.{subkey}") if raw.get(subkey) else [])
+            else:
+                values = _items(raw.get("paragraphs", []), f"specification.{key}") if raw.get("paragraphs") else []
+        elif isinstance(raw, str):
+            values = [raw.strip()] if raw.strip() else []
+        elif isinstance(raw, list):
+            values = _items(raw, f"specification.{key}") if raw else []
+        else:
+            raise ValueError(f"specification.{key} must be text, an array, or an object.")
+        result[key] = values
+    return result
+
+
+def compile_draft_json(draft_json: str | Path, output_dir: str | Path, *, allow_draft_markers: bool = False) -> dict[str, Any]:
     """Compile an Agent-authored draft without source parsing or network calls."""
     source = Path(draft_json).expanduser().resolve()
     raw = source.read_bytes()
@@ -110,7 +166,8 @@ def compile_draft_json(draft_json: str | Path, output_dir: str | Path) -> dict[s
     if not claims:
         raise ValueError("claims must contain at least one claim.")
     paragraphs = _items(payload["description_paragraphs"], "description_paragraphs")
-    formulas = _items(payload.get("formulas", []), "formulas")
+    formulas, formula_ids = _formula_items(payload.get("formulas", []))
+    specification_sections = _specification_sections(payload.get("specification"))
     evidence_ledger = payload["evidence_ledger"]
     if not isinstance(evidence_ledger, (list, dict)):
         raise ValueError("evidence_ledger must be a JSON array or object.")
@@ -124,6 +181,8 @@ def compile_draft_json(draft_json: str | Path, output_dir: str | Path) -> dict[s
         formulas=formulas,
         drawings=_drawings(payload["drawings"]),
         limitations=[str(item) for item in payload.get("limitations", [])],
+        specification_sections=specification_sections,
+        formula_ids=formula_ids,
     )
     target = Path(output_dir).expanduser().resolve()
     target.mkdir(parents=True, exist_ok=True)
@@ -131,7 +190,7 @@ def compile_draft_json(draft_json: str | Path, output_dir: str | Path) -> dict[s
     ledger_path = target / "evidence-ledger.json"
     ledger_path.write_text(json.dumps(evidence_ledger, ensure_ascii=False, indent=2), encoding="utf-8")
 
-    bundle = write_five_books(draft, target / "五书", validate=True)
+    bundle = write_five_books(draft, target / "五书", validate=True, allow_draft_markers=allow_draft_markers)
     html_paths = export_ckeditor_html_fragments(draft, target / "ckeditor", list(bundle.figure_files))
 
     case_id = hashlib.sha256(raw).hexdigest()[:12]
@@ -199,6 +258,10 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--si", action="append", default=[], help="Supporting Information file; repeatable.")
     parser.add_argument("--draft-json", help="Deterministic compiler input JSON (title, claims, description, formulas, drawings, evidence_ledger).")
     parser.add_argument("--output-dir", required=True)
+    parser.add_argument(
+        "--allow-draft-markers", action="store_true",
+        help="Downgrade [TO CONFIRM]/internal review markers to warnings; legal-unit and source-residue gates remain hard failures.",
+    )
     parser.add_argument("--allow-offline-audit", action="store_true")
     parser.add_argument("--browser-search", action="store_true", default=None,
                         help="Use Playwright browser portals during prior-art search.")
@@ -211,7 +274,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     if args.draft_json:
         if args.paper or args.si:
             parser.error("--draft-json cannot be combined with --paper or --si.")
-        report = compile_draft_json(args.draft_json, args.output_dir)
+        report = compile_draft_json(args.draft_json, args.output_dir, allow_draft_markers=args.allow_draft_markers)
         print(json.dumps(report, ensure_ascii=False, indent=2))
         return 0
     if not args.paper:

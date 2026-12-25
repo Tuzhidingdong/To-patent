@@ -13,16 +13,24 @@ Four modes: `draft`, `revise`, `audit`, `submit`. Install requirements with `pyt
 
 ## SOP 1 — Paper + SI → patent
 
-1. **Read every source.** Inspect the full paper PDF and all SI files, including methods, tables, captions, supplementary figures and appendices. Record source hashes, exact page/section/table/figure/equation anchors and publication dates. Do not draft from the abstract alone.
+1. **Read every source to completion before marking gaps.** Exhaustively read all files under `paper/` and `si/`, including Methods, Experimental Section, every table cell, all figure captions, supplementary figures, appendices, headers/footers and equations. Inspect extracted text and page images when extraction appears incomplete. Only after this full read may an item be marked `[TO CONFIRM]`; do not use it as a shortcut for missing source review. Record source hashes and exact page/section/table/figure/equation anchors in the evidence ledger.
 2. **Extract claimable implementation.** Separate concrete compositions, materials, apparatus structures, manufacturing/process/method steps, parameter ranges and control logic from scientific mechanisms, hypotheses, energy/kinetic explanations and observed effects. Mechanisms can explain technical effects but are not claimable implementation by themselves.
 3. **Prior-art search before final claims.** Search available CN, WO, US, EP, JP and KR sources; use browser adapters for interactive/login portals. Compare feature-by-feature and preserve publication dates, sources and query scope. Timeout, login-required and unavailable providers must never be reported as zero hits.
-4. **Agent writes `draft.json`.** Include `title`, `claims`, `description_paragraphs`, `abstract`, `formulas`, `drawings`, and `evidence_ledger`. Map every material claim feature to an exact source file and verifiable page/figure/table/paragraph anchor. State unsupported details as limitations; do not fabricate parameter ranges or experimental results.
-5. **Compile and validate.**
+4. **Agent writes `draft.json`.** Include `title`, `claims`, `description_paragraphs` or structured `specification`, `abstract`, `formulas`, `drawings`, and `evidence_ledger`. Map every material claim feature to an exact source file and verifiable page/figure/table/paragraph anchor. Evidence ledgers and source anchors belong only in `evidence-ledger.json`; never place evidence IDs, paper paragraph numbers, source filenames or internal review notes in the specification body. State unsupported details as limitations; do not fabricate parameter ranges or experimental results.
+5. **Apply mandatory CNIPA drafting rules.**
+   - The claims book and `claims.html` start with claim `1.`; do not render the invention title or a standalone claims heading before claim 1.
+   - Use exactly these five specification chapters, in order: 技术领域、背景技术、发明内容、附图说明、具体实施方式. Never insert generic placeholder sentences for technical field/background.
+   - Multiple dependent claims must not cite another multiple dependent claim (no “多引多”).
+   - Independent claims must define a supported, workable process window; dependent claims narrow it progressively. Put material performance/precise characterization thresholds in product claims, not as isolated measured single points in method claims.
+   - Ratios must state their basis and units (for example g/mL or g/g); vague exclusions such as “不包括高温焙烧” need an objective temperature/parameter threshold.
+   - Use Chinese statutory units throughout; convert gal, psi, inch, ft, lb and °F to lawful SI/Chinese legal units with explicit conversion before release.
+   - Put formulas at their point of use with `{{EQ:eq1}}` placeholders so DOCX compilation inserts native OMML inline.
+6. **Compile and validate.**
    ```powershell
    python to_patent.py --mode draft --draft-json .\draft.json --output-dir .\case-output
    ```
    Inspect `compiler-report.json`, all five DOCX outputs, validation report, four CKEditor fragments, JPG/TIF dimensions and DPI, formulas and figure references, the preserved evidence ledger, and the CNIPA template. Resolve all errors and visually review the rendered documents.
-6. **Human release gate.** Obtain inventor/agent confirmation of claim support, enablement, prior-art coverage, publication dates, ownership, IPC and filing readiness. A structural PASS is not a legal opinion.
+7. **Human release gate.** Obtain inventor/agent confirmation of claim support, enablement, prior-art coverage, publication dates, ownership, IPC and filing readiness. A structural PASS is not a legal opinion.
 
 For a conservative script-generated initial plan (not an Agent-authored final draft):
 ```powershell
@@ -97,7 +105,7 @@ Explicit transport config takes precedence. Do not commit proxy credentials or s
 ## Outputs and contracts
 
 - `draft.input.json`: source JSON preserved byte-for-byte.
-- `evidence-ledger.json`: supplied evidence ledger; missing anchors are not inferred.
+- `evidence-ledger.json`: supplied evidence ledger; missing anchors are not inferred; all source paragraph/figure/table anchors stay here and never appear in five-book body text.
 - `五书/`: five DOCX books and validation report.
 - `ckeditor/`: four HTML snippets (`claims`, `description`, `drawings`, `abstract`).
 - `cnipa_submission.template.json`: CKEditor paths and drawing assets relative to the template.

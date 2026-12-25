@@ -15,10 +15,20 @@ class SourceReadError(RuntimeError):
 
 def _read_pdf(path: Path) -> str:
     try:
-        import fitz  # PyMuPDF
-
+        import fitz
         with fitz.open(path) as document:
-            return "\n".join(page.get_text("text") for page in document)
+            pages = []
+            for page_number, page in enumerate(document, start=1):
+                try:
+                    text = page.get_text("text", sort=True)
+                except TypeError:
+                    text = page.get_text("text")
+                if not text.strip():
+                    blocks = page.get_text("blocks")
+                    text = "\n".join(str(block[4]) for block in blocks if len(block) > 4 and str(block[4]).strip())
+                if text.strip():
+                    pages.append(f"[PDF page {page_number}]\n{text}")
+            return "\n".join(pages)
     except ImportError:
         pass
     except Exception as exc:
@@ -26,13 +36,13 @@ def _read_pdf(path: Path) -> str:
 
     try:
         from pypdf import PdfReader
-
         reader = PdfReader(str(path))
-        return "\n".join(page.extract_text() or "" for page in reader.pages)
+        return "\n".join(
+            f"[PDF page {number}]\n{page.extract_text() or ''}"
+            for number, page in enumerate(reader.pages, start=1)
+        )
     except ImportError as exc:
-        raise SourceReadError(
-            "PDF support requires PyMuPDF or pypdf; install the pdf extra."
-        ) from exc
+        raise SourceReadError("PDF support requires PyMuPDF or pypdf; install the pdf extra.") from exc
     except Exception as exc:
         raise SourceReadError(f"Could not parse PDF {path}: {exc}") from exc
 
@@ -40,19 +50,41 @@ def _read_pdf(path: Path) -> str:
 def _read_docx(path: Path) -> str:
     try:
         from docx import Document
+        from docx.oxml.ns import qn
+        from docx.text.paragraph import Paragraph
+        from docx.table import Table
     except ImportError as exc:
         raise SourceReadError("DOCX support requires python-docx.") from exc
 
     document = Document(str(path))
     blocks: list[str] = []
-    for paragraph in document.paragraphs:
-        if paragraph.text.strip():
-            blocks.append(paragraph.text)
-    for table in document.tables:
-        for row in table.rows:
-            cells = [cell.text.strip() for cell in row.cells]
-            if any(cells):
-                blocks.append("\t".join(cells))
+    seen_cells: set[int] = set()
+
+    def walk_container(element, parent) -> None:
+        for child in element.iterchildren():
+            if child.tag == qn("w:p"):
+                text = Paragraph(child, parent).text
+                if text.strip():
+                    blocks.append(text)
+            elif child.tag == qn("w:tbl"):
+                table = Table(child, parent)
+                for row in table.rows:
+                    for cell in row.cells:
+                        cell_key = id(cell._tc)
+                        if cell_key in seen_cells:
+                            continue
+                        seen_cells.add(cell_key)
+                        walk_container(cell._tc, cell)
+
+    walk_container(document._element.body, document)
+    for section_index, section in enumerate(document.sections, start=1):
+        for label, container in (("页眉", section.header), ("页脚", section.footer)):
+            before = len(blocks)
+            walk_container(container._element, container)
+            if len(blocks) > before:
+                blocks.insert(before, f"[第{section_index}节{label}]")
+    if not blocks:
+        raise SourceReadError(f"No extractable text found in {path.name}.")
     return "\n".join(blocks)
 
 
@@ -87,13 +119,7 @@ def read_source(path: str | Path) -> SourceDocument:
     normalized = "\n".join(line for line in normalized.splitlines() if line)
     if not normalized.strip():
         raise SourceReadError(f"No extractable text found in {source.name}.")
-    return SourceDocument(
-        path=str(source),
-        name=source.name,
-        kind=kind,
-        text=normalized,
-        sha256=digest,
-    )
+    return SourceDocument(path=str(source), name=source.name, kind=kind, text=normalized, sha256=digest)
 
 
 def read_source_bundle(

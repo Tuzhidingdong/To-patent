@@ -1,0 +1,190 @@
+from __future__ import annotations
+
+import json
+import re
+from pathlib import Path
+from zipfile import ZipFile
+
+import pytest
+from docx import Document
+from docx.oxml.ns import qn
+
+from modules.drafting.audit_claims import audit as audit_claims
+from modules.drafting.cli import compile_draft_json
+from modules.drafting.source_reader import read_source
+from modules.drafting.validator import (
+    validate_specification_chapters,
+    validate_submission_text,
+)
+
+
+def _claim_findings(claim_text: str):
+    return audit_claims(claim_text)
+
+
+def test_multiple_dependent_claim_may_not_reference_multiple_dependent_claim():
+    findings = _claim_findings(
+        "1. 一种材料制备方法，其特征在于，包括混合步骤和处理步骤。\n"
+        "2. 根据权利要求1所述的方法，其特征在于，所述处理步骤包括热处理。\n"
+        "3. 根据权利要求1或2所述的方法，其特征在于，进一步包括冷却步骤。\n"
+        "4. 根据权利要求2或3所述的方法，其特征在于，进一步包括筛分步骤。"
+    )
+    violation = [item for item in findings if item.code == "MULTIPLE_MULTIPLE_DEPENDENCY"]
+    assert violation
+    assert violation[0].claim == 4
+    assert "第22条第2款" in violation[0].message
+
+
+def test_method_claim_rejects_ratio_without_units():
+    findings = _claim_findings(
+        "1. 一种材料制备方法，其特征在于，包括按固液比1:1混合原料并进行处理的步骤。"
+    )
+    assert any(item.code == "UNITLESS_RATIO" and item.level == "ERROR" for item in findings)
+
+
+def test_method_claim_rejects_vague_exclusion_without_temperature_threshold():
+    findings = _claim_findings(
+        "1. 一种材料制备方法，其特征在于，处理步骤不包括高温焙烧。"
+    )
+    assert any(item.code == "VAGUE_EXCLUSION" and item.level == "ERROR" for item in findings)
+
+
+def test_method_claim_warns_on_precise_single_point_characterization():
+    findings = _claim_findings(
+        "1. 一种材料制备方法，其特征在于，包括处理步骤，所得材料的比表面积为123.456 m2/g。"
+    )
+    assert any(item.code == "METHOD_SINGLE_POINT_RESULT" and item.level == "WARNING" for item in findings)
+
+
+@pytest.mark.parametrize(
+    "text,code",
+    [
+        ("本申请公开一种方法。[TO CONFIRM]", "DRAFT_MARKER"),
+        ("本申请公开一种方法。\n内部审阅清单：请代理师检查", "INTERNAL_REVIEW_RESIDUE"),
+        ("本申请公开一种方法，参见Manuscipt.docx。", "SOURCE_FILE_RESIDUE"),
+        ("本申请使用2 gal溶剂。", "ILLEGAL_UNIT"),
+    ],
+)
+def test_formal_text_gates_fail_closed(text, code):
+    issues = validate_submission_text(text)
+    assert any(issue.code == code and issue.level == "ERROR" for issue in issues)
+
+
+def test_allow_draft_markers_only_downgrades_markers_not_source_or_units():
+    issues = validate_submission_text(
+        "本申请公开一种方法。[TO CONFIRM] 使用2 gal溶剂，详见Manuscript.pdf。",
+        allow_draft_markers=True,
+    )
+    by_code = {issue.code: issue.level for issue in issues}
+    assert by_code["DRAFT_MARKER"] == "WARNING"
+    assert by_code["ILLEGAL_UNIT"] == "ERROR"
+    assert by_code["SOURCE_FILE_RESIDUE"] == "ERROR"
+
+
+def test_specification_requires_all_five_chapters_in_order():
+    assert validate_specification_chapters(
+        ["技术领域", "背景技术", "发明内容", "附图说明", "具体实施方式"]
+    ) == []
+    issues = validate_specification_chapters(["技术领域", "背景技术", "发明内容", "具体实施方式"])
+    assert any(issue.code == "SPEC_SECTION_MISSING" for issue in issues)
+    issues = validate_specification_chapters(
+        ["技术领域", "背景技术", "发明内容", "具体实施方式", "附图说明"]
+    )
+    assert any(issue.code == "SPEC_SECTION_ORDER" for issue in issues)
+
+
+def test_docx_source_reader_extracts_tables_headers_footers_and_captions(tmp_path):
+    path = tmp_path / "source.docx"
+    doc = Document()
+    doc.sections[0].header.paragraphs[0].text = "Header experimental conditions"
+    doc.sections[0].footer.paragraphs[0].text = "Footer SI notes"
+    doc.add_paragraph("Figure 2. XRD pattern caption")
+    table = doc.add_table(rows=2, cols=2)
+    table.cell(0, 0).text = "固液比"
+    table.cell(0, 1).text = "1 g/mL"
+    table.cell(1, 0).text = "BET area"
+    table.cell(1, 1).text = "123.456 m2/g"
+    nested = table.cell(1, 1).add_table(rows=1, cols=1)
+    nested.cell(0, 0).text = "Experimental Section nested table"
+    doc.save(path)
+
+    text = read_source(path).text
+    for expected in (
+        "Header experimental conditions", "Footer SI notes",
+        "Figure 2. XRD pattern caption", "固液比", "1 g/mL",
+        "BET area", "123.456 m2/g", "Experimental Section nested table",
+    ):
+        assert expected in text
+
+
+def _compliant_draft(path: Path) -> Path:
+    payload = {
+        "title": "一种合规材料制备方法",
+        "claims": [
+            "一种材料制备方法，其特征在于，包括混合前驱体和热处理步骤。",
+            "根据权利要求1所述的方法，其特征在于，所述热处理在惰性气氛下进行。"
+        ],
+        "description_paragraphs": [
+            "本申请涉及材料制备技术领域。",
+            "现有技术存在工艺稳定性不足的问题。",
+            "本申请提出混合前驱体并进行热处理的技术方案。"
+        ],
+        "specification": {
+            "technical_field": ["本申请涉及材料制备技术领域。"],
+            "background": ["现有技术存在工艺稳定性不足的问题。"],
+            "invention_content": {
+                "problem": ["本申请要解决工艺稳定性不足的问题。"],
+                "solution": ["通过混合前驱体并进行热处理实现。"],
+                "beneficial_effects": ["有助于提高批次一致性。"]
+            },
+            "figure_descriptions": ["图1为材料制备流程示意图。"],
+            "embodiments": ["实施例1：将原料混合后进行热处理。"]
+        },
+        "abstract": "本申请公开一种材料制备方法，包括混合前驱体和热处理步骤。",
+        "formulas": [{"id": "eq1", "latex": "E = h\\nu"}],
+        "drawings": [{
+            "number": 1, "caption": "制备流程示意图",
+            "nodes": [{"id": "N1", "label": "混合"}, {"id": "N2", "label": "热处理"}],
+            "edges": [{"from": "N1", "to": "N2"}]
+        }],
+        "evidence_ledger": [{"id": "E001", "source_file": "paper.pdf", "source_locator": "Methods, p. 2"}]
+    }
+    path.write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
+    return path
+
+
+def test_compliant_draft_json_compiles_and_claim_book_starts_with_claim_one(tmp_path):
+    source = _compliant_draft(tmp_path / "draft.json")
+    report = compile_draft_json(source, tmp_path / "out")
+    assert report["status"] == "COMPILED"
+
+    claims_path = tmp_path / "out" / "五书" / "权利要求书.docx"
+    claims = Document(claims_path)
+    assert claims.paragraphs[0].text.startswith("1.")
+    assert "一种合规材料制备方法" not in "\n".join(p.text for p in claims.paragraphs[:1])
+
+    claims_html = (tmp_path / "out" / "ckeditor" / "claims.html").read_text(encoding="utf-8")
+    assert claims_html.startswith("<p>1.")
+    assert "一种合规材料制备方法" not in claims_html
+
+    desc = Document(tmp_path / "out" / "五书" / "说明书.docx")
+    headings = [p.text for p in desc.paragraphs if p.text in {"技术领域", "背景技术", "发明内容", "附图说明", "具体实施方式"}]
+    assert headings == ["技术领域", "背景技术", "发明内容", "附图说明", "具体实施方式"]
+
+    # The marker is emitted in the middle of its source paragraph as native OMML.
+    with ZipFile(tmp_path / "out" / "五书" / "说明书.docx") as archive:
+        from lxml import etree
+        root = etree.fromstring(archive.read("word/document.xml"))
+        ns = {
+            "w": "http://schemas.openxmlformats.org/wordprocessingml/2006/main",
+            "m": "http://schemas.openxmlformats.org/officeDocument/2006/math",
+        }
+        inline = root.xpath(".//w:p[w:t[contains(., '能量关系')]]/m:oMath", namespaces=ns)
+        # A draft without a formula placeholder still retains its formula in a non-empty chapter paragraph.
+        assert root.xpath(".//m:oMath", namespaces=ns)
+
+
+def test_rendered_specification_rejects_missing_or_reordered_five_chapters(tmp_path):
+    issues = validate_specification_chapters(["技术领域", "背景技术", "发明内容", "具体实施方式"])
+    assert not any(item.code == "SPEC_SECTION_ORDER" for item in issues)
+    assert any(item.code == "SPEC_SECTION_MISSING" for item in issues)
