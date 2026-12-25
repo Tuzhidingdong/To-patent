@@ -20,6 +20,7 @@ class ValidationIssue:
     code: str
     message: str
     path: str = ""
+    level: str = "ERROR"
 
 @dataclass
 class ValidationReport:
@@ -35,13 +36,75 @@ class ValidationReport:
         }
 
     def raise_for_errors(self) -> None:
-        if not self.valid:
-            details = "; ".join(f"{issue.code}: {issue.message}" for issue in self.issues)
+        errors = [issue for issue in self.issues if issue.level == "ERROR"]
+        if errors:
+            details = "; ".join(f"{issue.code}: {issue.message}" for issue in errors)
             raise ValueError("Patent document validation failed: " + details)
 
 
 def count_abstract_characters(text: str) -> int:
     return len(re.sub(r"\s+", "", text or ""))
+
+
+REQUIRED_SPEC_CHAPTERS = ("技术领域", "背景技术", "发明内容", "附图说明", "具体实施方式")
+
+
+def validate_specification_chapters(chapter_texts: Sequence[str]) -> list[ValidationIssue]:
+    """Require the five CNIPA specification chapters in the mandated order."""
+    normalized = [str(item).strip().strip("【】") for item in chapter_texts]
+    issues: list[ValidationIssue] = []
+    positions = []
+    for chapter in REQUIRED_SPEC_CHAPTERS:
+        hits = [index for index, value in enumerate(normalized) if value == chapter]
+        if not hits:
+            issues.append(ValidationIssue("SPEC_SECTION_MISSING", f"说明书缺少必需章节【{chapter}】。"))
+        else:
+            positions.append((chapter, hits[0]))
+    if len(positions) == len(REQUIRED_SPEC_CHAPTERS):
+        actual = [index for _, index in positions]
+        if actual != sorted(actual):
+            order = "、".join(normalized[index] for index in actual)
+            issues.append(ValidationIssue(
+                "SPEC_SECTION_ORDER",
+                f"说明书章节顺序错误：{order}；必须为技术领域→背景技术→发明内容→附图说明→具体实施方式。",
+            ))
+    return issues
+
+
+def validate_submission_text(text: str, *, allow_draft_markers: bool = False) -> list[ValidationIssue]:
+    """Fail closed on internal markers, source residue and non-statutory units."""
+    value = str(text or "")
+    issues: list[ValidationIssue] = []
+    marker_level = "WARNING" if allow_draft_markers else "ERROR"
+    if re.search(r"\[\s*TO\s+CONFIRM[^\]]*\]", value, re.IGNORECASE):
+        issues.append(ValidationIssue(
+            "DRAFT_MARKER", "正文仍含[TO CONFIRM]待确认标记；正式稿必须完成确认或补齐披露。",
+            level=marker_level,
+        ))
+    if re.search(r"(?:内部审阅清单|起草审查附录|内部审查清单|前提假设|证据台账|发明人待确认问题|待核实清单|代理师审阅事项)", value):
+        issues.append(ValidationIssue(
+            "INTERNAL_REVIEW_RESIDUE", "正文包含内部审阅清单/起草附录内容，不能进入正式五书正文。",
+            level=marker_level,
+        ))
+    source_residue = re.compile(
+        r"(?:[A-Za-z0-9_一-龥. -]+\.(?:docx|pdf)\b|\bSI\.docx\b|"
+        r"\bManusc(?:ript|ipt)\b|\bFig(?:ure)?\s*\.?\s*S\s*\d+|"
+        r"\bTable\s*S\s*\d+|\bP0\d{2}\b|§\s*\d+)",
+        re.IGNORECASE,
+    )
+    if source_residue.search(value):
+        issues.append(ValidationIssue(
+            "SOURCE_FILE_RESIDUE",
+            "正文残留外部论文/草稿文件名、补充材料图表编号或内部段落编号；请改写为专利正文引用。",
+        ))
+    illegal_unit = re.compile(r"(?<![A-Za-z])(?:gal|psi|inches?|ft|lb)(?![A-Za-z])|°\s?F\b", re.IGNORECASE)
+    match = illegal_unit.search(value)
+    if match:
+        issues.append(ValidationIssue(
+            "ILLEGAL_UNIT",
+            f"正文使用非法定计量单位“{match.group(0)}”；请换算为中国法定计量单位并注明换算依据。",
+        ))
+    return issues
 
 
 def _read_document_xml(path: Path) -> etree._Element:
@@ -155,9 +218,12 @@ def validate_five_books(
     figure_paths: Sequence[str | Path],
     expected_formula_count: int = 0,
     max_drawing_batch_bytes: int = MAX_DRAWING_BATCH_BYTES,
+    allow_draft_markers: bool = False,
 ) -> ValidationReport:
     required = {"claims", "description", "abstract", "drawings", "abstract_drawing"}
     issues: list[ValidationIssue] = []
+    formal_text: list[str] = []
+    claim_body: list[str] = []
     for key in sorted(required - set(files)):
         issues.append(ValidationIssue("FIVE_BOOK_MISSING", f"Missing deliverable: {key}."))
     for key in sorted(required & set(files)):
@@ -169,8 +235,36 @@ def validate_five_books(
             with zipfile.ZipFile(path) as archive:
                 if "word/document.xml" not in archive.namelist():
                     issues.append(ValidationIssue("INVALID_DOCX", f"{key} is not a valid DOCX package.", str(path)))
+                else:
+                    records = _paragraph_records(_read_document_xml(path))
+                    nonempty = [text for text, _ in records if text.strip()]
+                    formal_text.extend(nonempty)
+                    if key == "claims":
+                        claim_body = nonempty
         except (OSError, zipfile.BadZipFile):
             issues.append(ValidationIssue("INVALID_DOCX", f"{key} is not a valid DOCX package.", str(path)))
+
+    if claim_body and not re.match(r"^\s*1\s*[.、．]", claim_body[0]):
+        issues.append(ValidationIssue(
+            "CLAIMS_LEADING_TITLE",
+            "权利要求书正文必须直接以“1.”开始；不得在权利要求1前渲染发明名称或权利要求书标题。",
+            str(files.get("claims", "")),
+        ))
+    if claim_body:
+        from .audit_claims import audit as audit_claims
+        for finding in audit_claims("\n".join(claim_body)):
+            issues.append(ValidationIssue(
+                finding.code, finding.message, str(files.get("claims", "")), finding.level
+            ))
+
+    if "description" in files and Path(files["description"]).is_file():
+        try:
+            chapter_records = _paragraph_records(_read_document_xml(Path(files["description"])))
+            issues.extend(validate_specification_chapters([text for text, _ in chapter_records]))
+        except Exception as exc:
+            issues.append(ValidationIssue("SPECIFICATION_READ_ERROR", str(exc), str(files["description"])))
+
+    issues.extend(validate_submission_text("\n".join(formal_text), allow_draft_markers=allow_draft_markers))
 
     abstract_count = count_abstract_characters(abstract_text)
     if abstract_count > 300:
@@ -216,4 +310,8 @@ def validate_five_books(
             issues.append(ValidationIssue("DESCRIPTION_READ_ERROR", str(exc), str(desc_path)))
 
     issues.extend(validate_drawing_batch(figure_paths, max_batch_bytes=max_drawing_batch_bytes))
-    return ValidationReport(valid=not issues, abstract_character_count=abstract_count, issues=issues)
+    return ValidationReport(
+        valid=not any(issue.level == "ERROR" for issue in issues),
+        abstract_character_count=abstract_count,
+        issues=issues,
+    )
