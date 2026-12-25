@@ -32,6 +32,73 @@ def _add_omml_formula(paragraph, formula: str) -> None:
     paragraph._p.append(math)
 
 
+def _draft_sections(draft: PatentDraft) -> dict[str, list[str]]:
+    keys = ("technical_field", "background", "invention_content", "figure_descriptions", "embodiments")
+    structured = getattr(draft, "specification_sections", {}) or {}
+    sections = {key: [str(item) for item in structured.get(key, [])] for key in keys}
+    if any(sections.values()):
+        if not sections["invention_content"] and not any(sections[key] for key in ("technical_field", "background")):
+            sections["invention_content"].extend(str(item) for item in draft.description_paragraphs)
+    else:
+        for raw in draft.description_paragraphs:
+            item = str(raw).strip()
+            if not item:
+                continue
+            if item.startswith(("【技术领域】", "技术领域：")) or ("技术领域" in item and not sections["technical_field"]):
+                sections["technical_field"].append(item.replace("【技术领域】", "").replace("技术领域：", "").strip())
+            elif item.startswith(("【背景技术】", "背景技术：")) or (("现有技术" in item or "背景技术" in item) and not sections["background"]):
+                sections["background"].append(item.replace("【背景技术】", "").replace("背景技术：", "").strip())
+            else:
+                sections["invention_content"].append(item)
+    if not sections["figure_descriptions"]:
+        sections["figure_descriptions"] = [f"图{figure.number}为{figure.caption}。" for figure in draft.drawings]
+    return sections
+
+
+def _formula_map(draft: PatentDraft) -> dict[str, str]:
+    identifiers = list(getattr(draft, "formula_ids", []) or [])
+    return {
+        (identifiers[index] if index < len(identifiers) else f"eq{index + 1}"): formula
+        for index, formula in enumerate(draft.formulas)
+    }
+
+
+def _add_numbered_paragraph(document, text: str, number: int, formulas: dict[str, str], used: set[str]) -> None:
+    paragraph = document.add_paragraph()
+    paragraph.paragraph_format.line_spacing = 1.5
+    paragraph.add_run(f"[{number:04d}] ")
+    value = str(text)
+    cursor = 0
+    for match in re.finditer(r"\{\{EQ:([A-Za-z][A-Za-z0-9_-]*)\}\}", value):
+        paragraph.add_run(value[cursor:match.start()])
+        formula_id = match.group(1)
+        if formula_id not in formulas:
+            raise ValueError(f"Unknown inline equation placeholder: {{EQ:{formula_id}}}")
+        _add_omml_formula(paragraph, formulas[formula_id])
+        used.add(formula_id)
+        cursor = match.end()
+    paragraph.add_run(value[cursor:])
+
+
+def _html_numbered_paragraph(text: str, number: int, formulas: dict[str, str]) -> str:
+    value = str(text)
+    cursor = 0
+    parts = [f"<p>[{number:04d}] "]
+    for match in re.finditer(r"\{\{EQ:([A-Za-z][A-Za-z0-9_-]*)\}\}", value):
+        parts.append(html.escape(value[cursor:match.start()]))
+        formula_id = match.group(1)
+        if formula_id not in formulas:
+            raise ValueError(f"Unknown inline equation placeholder: {{EQ:{formula_id}}}")
+        parts.append(
+            f'<span class="formula" data-equation="{html.escape(formula_id, quote=True)}">'
+            f'{html.escape(formulas[formula_id])}</span>'
+        )
+        cursor = match.end()
+    parts.append(html.escape(value[cursor:]))
+    parts.append("</p>")
+    return "".join(parts)
+
+
 def export_drawing_assets(source_path: str | Path, output_dir: str | Path, stem: str | None = None) -> dict[str, Path]:
     """Create a monochrome 300-DPI PNG preview plus CNIPA-oriented JPG and TIFF copies."""
     try:
@@ -138,7 +205,13 @@ def build_draft(plan: InventionPlan) -> PatentDraft:
     )
 
 
-def write_five_books(draft: PatentDraft, output_dir: str | Path, validate: bool = True) -> FiveBookBundle:
+def write_five_books(
+    draft: PatentDraft,
+    output_dir: str | Path,
+    validate: bool = True,
+    *,
+    allow_draft_markers: bool = False,
+) -> FiveBookBundle:
     try:
         from docx import Document
         from docx.shared import Inches
@@ -162,8 +235,6 @@ def write_five_books(draft: PatentDraft, output_dir: str | Path, validate: bool 
 
     claims_path = target / "权利要求书.docx"
     claims_doc = Document()
-    claims_doc.add_heading("权利要求书", 0)
-    claims_doc.add_paragraph(draft.title)
     for number, claim in enumerate(draft.claims, start=1):
         claims_doc.add_paragraph(f"{number}. {claim}")
     claims_doc.save(claims_path)
@@ -171,26 +242,32 @@ def write_five_books(draft: PatentDraft, output_dir: str | Path, validate: bool 
     description_path = target / "说明书.docx"
     desc_doc = Document()
     desc_doc.add_heading("说明书", 0)
-    desc_doc.add_heading("技术领域", level=1)
-    numbered_content = [
-        "本申请涉及的技术领域和背景技术以原始披露及检索结果为准。",
-        *list(draft.description_paragraphs),
-    ]
-    desc_doc.add_heading("具体技术方案", level=1)
+    desc_doc.add_heading(draft.title, level=1)
+    sections = _draft_sections(draft)
+    formulas_by_id = _formula_map(draft)
+    used_formulas: set[str] = set()
     next_number = 1
-    for paragraph_text in numbered_content:
-        clean_text = re.sub(r"^\s*\[\d{4,}\]\s*", "", str(paragraph_text)).strip()
-        if not clean_text:
-            continue
-        desc_doc.add_paragraph(f"[{next_number:04d}] {clean_text}")
-        next_number += 1
-    for formula in draft.formulas:
-        paragraph = desc_doc.add_paragraph(f"[{next_number:04d}] ")
-        _add_omml_formula(paragraph, formula)
-        next_number += 1
-    for spec in specs:
-        desc_doc.add_paragraph(f"[{next_number:04d}] 如图{spec.number}所示，{spec.caption}。")
-        next_number += 1
+    section_content = (
+        ("技术领域", sections["technical_field"]),
+        ("背景技术", sections["background"]),
+        ("发明内容", sections["invention_content"]),
+        ("附图说明", sections["figure_descriptions"]),
+        ("具体实施方式", sections["embodiments"]),
+    )
+    for heading, paragraphs in section_content:
+        desc_doc.add_heading(heading, level=1)
+        for paragraph_text in paragraphs:
+            clean_text = re.sub(r"^\s*\[\d{4,}\]\s*", "", str(paragraph_text)).strip()
+            if clean_text:
+                _add_numbered_paragraph(desc_doc, clean_text, next_number, formulas_by_id, used_formulas)
+                next_number += 1
+        if heading == "发明内容":
+            for formula_id, formula in formulas_by_id.items():
+                if formula_id not in used_formulas:
+                    _add_numbered_paragraph(desc_doc, f"相关参数关系如下（{formula_id}）：", next_number, {}, set())
+                    _add_omml_formula(desc_doc.paragraphs[-1], formula)
+                    used_formulas.add(formula_id)
+                    next_number += 1
     desc_doc.save(description_path)
 
     abstract_path = target / "说明书摘要.docx"
@@ -232,6 +309,7 @@ def write_five_books(draft: PatentDraft, output_dir: str | Path, validate: bool 
             figure_labels=[f"图{spec.number}" for spec in specs],
             figure_paths=all_figure_files, expected_formula_count=len(draft.formulas),
             max_drawing_batch_bytes=MAX_DRAWING_BATCH_BYTES,
+            allow_draft_markers=allow_draft_markers,
         )
         report_path = target / "validation-report.json"
         report_path.write_text(json.dumps(report.to_dict(), ensure_ascii=False, indent=2), encoding="utf-8")
@@ -254,26 +332,32 @@ def export_ckeditor_html_fragments(
     """Write four CKEditor-safe HTML fragments without document/head/script/style wrappers."""
     target = Path(output_dir)
     target.mkdir(parents=True, exist_ok=True)
-    claims = "<ol>" + "".join(f"<li>{html.escape(text)}</li>" for text in draft.claims) + "</ol>"
-    description_items = [
-        "本申请涉及的技术领域和背景技术以原始披露及检索结果为准。",
-        *list(draft.description_paragraphs),
-    ]
+    claims = "".join(f"<p>{number}. {html.escape(text)}</p>" for number, text in enumerate(draft.claims, start=1))
+    sections = _draft_sections(draft)
+    formulas_by_id = _formula_map(draft)
     description_parts: list[str] = []
     number = 1
-    for item in description_items:
-        clean_item = re.sub(r"^\s*\[\d{4,}\]\s*", "", str(item)).strip()
-        if clean_item:
-            description_parts.append(f"<p>[{number:04d}] {html.escape(clean_item)}</p>")
-            number += 1
-    for formula in draft.formulas:
-        description_parts.append(f"<p>[{number:04d}] {html.escape(formula)}</p>")
-        number += 1
-    for spec in draft.drawings:
-        description_parts.append(
-            f"<p>[{number:04d}] 如图{spec.number}所示，{html.escape(spec.caption)}。</p>"
-        )
-        number += 1
+    for heading, key in (
+        ("技术领域", "technical_field"),
+        ("背景技术", "background"),
+        ("发明内容", "invention_content"),
+        ("附图说明", "figure_descriptions"),
+        ("具体实施方式", "embodiments"),
+    ):
+        description_parts.append(f"<h3>{heading}</h3>")
+        for item in sections[key]:
+            clean_item = re.sub(r"^\s*\[\d{4,}\]\s*", "", str(item)).strip()
+            if clean_item:
+                description_parts.append(_html_numbered_paragraph(clean_item, number, formulas_by_id))
+                number += 1
+        if heading == "发明内容":
+            for formula_id, formula in formulas_by_id.items():
+                if not any(f"{{{{EQ:{formula_id}}}}}" in item for item in sections[key]):
+                    description_parts.append(
+                        f'<p>[{number:04d}] 相关参数关系如下（{html.escape(formula_id)}）：'
+                        f'<span class="formula" data-equation="{html.escape(formula_id, quote=True)}">{html.escape(formula)}</span></p>'
+                    )
+                    number += 1
     description = "".join(description_parts)
     abstract = f"<p>{html.escape(draft.abstract)}</p>"
     drawing_parts: list[str] = []
