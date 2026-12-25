@@ -171,8 +171,10 @@ def compile_draft_json(draft_json: str | Path, output_dir: str | Path, *, allow_
     payload = json.loads(raw.decode("utf-8-sig"))
     if not isinstance(payload, dict):
         raise ValueError("draft JSON root must be an object.")
-    required = ("title", "claims", "abstract", "drawings", "evidence_ledger")
+    required = ("title", "claims", "abstract", "evidence_ledger")
     missing = [key for key in required if key not in payload]
+    if "drawings" not in payload and "figures" not in payload:
+        missing.append("figures or drawings")
     if "description_paragraphs" not in payload and "specification" not in payload:
         missing.append("description_paragraphs or specification")
     if missing:
@@ -199,7 +201,10 @@ def compile_draft_json(draft_json: str | Path, output_dir: str | Path, *, allow_
         description_paragraphs=paragraphs,
         abstract=abstract,
         formulas=formulas,
-        drawings=_drawings(payload["drawings"], base_dir=source.parent),
+        drawings=_drawings(
+            payload.get("figures", payload.get("drawings")),
+            base_dir=source.parent,
+        ),
         limitations=[str(item) for item in payload.get("limitations", [])],
         specification_sections=specification_sections,
         formula_ids=formula_ids,
