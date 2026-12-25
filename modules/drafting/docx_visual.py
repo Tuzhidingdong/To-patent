@@ -28,6 +28,29 @@ def set_run_black(run, font_name: str = FONT_NAME) -> None:
         fonts.attrib.pop(f"{{{W_NS}}}{key}", None)
 
 
+def _table_paragraphs(table):
+    for row in table.rows:
+        for cell in row.cells:
+            yield from cell.paragraphs
+            for nested in cell.tables:
+                yield from _table_paragraphs(nested)
+
+
+def set_document_runs_black(document) -> None:
+    """Apply explicit RGBColor black and Song font to all generated document runs."""
+    paragraphs = list(document.paragraphs)
+    for table in document.tables:
+        paragraphs.extend(_table_paragraphs(table))
+    for section in document.sections:
+        for story in (section.header, section.footer):
+            paragraphs.extend(story.paragraphs)
+            for table in story.tables:
+                paragraphs.extend(_table_paragraphs(table))
+    for paragraph in paragraphs:
+        for run in paragraph.runs:
+            set_run_black(run)
+
+
 def format_picture_paragraph(paragraph) -> None:
     paragraph.alignment = WD_ALIGN_PARAGRAPH.CENTER
     fmt = paragraph.paragraph_format
