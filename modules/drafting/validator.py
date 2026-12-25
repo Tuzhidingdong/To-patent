@@ -317,7 +317,7 @@ def validate_experimental_figure_coverage(
     context = str(technical_context or "")
     domain = re.compile(r"材料|化学|催化|电池|电极|器件|工艺|制备|合成", re.IGNORECASE)
     experiment = re.compile(
-        r"实验|表征|性能|XRD|XPS|SEM|TEM|BET|电化学|\\bCV\\b|\\bEIS\\b|"
+        r"实验|表征|性能|XRD|XPS|SEM|TEM|BET|电化学|\bCV\b|\bEIS\b|"
         r"循环|稳定性|光谱|衍射|比表面积|催化活性|拉伸强度|导电率|器件效率",
         re.IGNORECASE,
     )
@@ -330,8 +330,8 @@ def validate_experimental_figure_coverage(
             "材料/化学/工艺/器件实验类专利涉及实验或性能表征，但附图仅含流程图；必须纳入支撑实施例的核心实验数据图。",
         ))
         return issues
-    description_text = "\\n".join(str(item) for item in figure_descriptions)
-    embodiment_text = "\\n".join(str(item) for item in embodiments)
+    description_text = "\n".join(str(item) for item in figure_descriptions)
+    embodiment_text = "\n".join(str(item) for item in embodiments)
     for number in source_numbers:
         token = f"图{number}"
         if token not in description_text:
