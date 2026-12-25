@@ -405,3 +405,32 @@ def test_legacy_docx_renderer_rejects_empty_claims():
             },
             "abstract": "一种材料制备方法。",
         })
+
+
+def test_generic_technical_field_background_placeholder_is_blocked():
+    issues = validate_submission_text(
+        "本申请涉及的技术领域和背景技术以原始披露及检索结果为准。"
+    )
+    assert any(item.code == "INTERNAL_REVIEW_RESIDUE" for item in issues)
+
+
+def test_formal_text_scan_includes_native_omml_text_nodes(tmp_path):
+    from docx import Document
+    from modules.drafting.validator import _paragraph_records, _read_document_xml
+
+    path = tmp_path / "omml-unit.docx"
+    document = Document()
+    paragraph = document.add_paragraph("[0001] 反应体系体积为 ")
+    from docx.oxml import OxmlElement
+    math = OxmlElement("m:oMath")
+    run = OxmlElement("m:r")
+    node = OxmlElement("m:t")
+    node.text = "2 gal"
+    run.append(node)
+    math.append(run)
+    paragraph._p.append(math)
+    document.save(path)
+
+    records = _paragraph_records(_read_document_xml(path))
+    assert "2 gal" in records[0][0]
+    assert any(item.code == "ILLEGAL_UNIT" for item in validate_submission_text(records[0][0]))

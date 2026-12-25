@@ -76,7 +76,10 @@ def validate_submission_text(text: str, *, allow_draft_markers: bool = False) ->
             "DRAFT_MARKER", "正文仍含[TO CONFIRM]待确认标记；正式稿必须完成确认或补齐披露。",
             level=marker_level,
         ))
-    if re.search(r"(?:内部审阅(?:清单|事项|意见)?|起草审查(?:附录|清单)?|内部审查清单|前提假设|证据台账|发明人待确认问题|待核实清单|代理师审阅事项|支持性检查|一致性检查|发明构思|review\\s*checklist)", value):
+    if re.search(
+        r"(?:内部审阅(?:清单|事项|意见)?|起草审查(?:附录|清单)?|内部审查清单|前提假设|证据台账|发明人待确认问题|待核实清单|代理师审阅事项|支持性检查|一致性检查|发明构思|review\\s*checklist|本申请涉及的技术领域和背景技术以原始披露及检索结果为准|具体技术问题应结合检索结果进一步确认)",
+        value,
+    ):
         issues.append(ValidationIssue(
             "INTERNAL_REVIEW_RESIDUE", "正文包含内部审阅清单/起草附录内容，不能进入正式五书正文。",
             level=marker_level,
@@ -114,7 +117,9 @@ def _paragraph_records(root: etree._Element) -> list[tuple[str, str]]:
         return []
     records: list[tuple[str, str]] = []
     for paragraph in body.xpath(".//w:p", namespaces=NS):
-        text = "".join(paragraph.xpath(".//w:t/text()", namespaces=NS))
+        text = "".join(
+            paragraph.xpath(".//w:t/text() | .//m:t/text()", namespaces=NS)
+        )
         style_ids = paragraph.xpath("./w:pPr/w:pStyle/@w:val", namespaces=NS)
         records.append((text, str(style_ids[0]) if style_ids else ""))
     return records
