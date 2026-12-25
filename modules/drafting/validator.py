@@ -214,8 +214,13 @@ def validate_drawing_batch(
 
 
 def _style_spacing_exact(styles_root: etree._Element | None, style_id: str) -> bool:
-    if styles_root is None or not style_id:
+    if styles_root is None:
         return False
+    if styles_root.xpath(
+        ".//w:docDefaults/w:pPrDefault/w:pPr/w:spacing/@w:lineRule",
+        namespaces=NS,
+    ) == ["exact"]:
+        return True
     styles = {
         str(item.get(f"{{{W_NS}}}styleId", "")): item
         for item in styles_root.xpath(".//w:style", namespaces=NS)
@@ -277,6 +282,12 @@ def validate_docx_visuals(path: str | Path) -> list[ValidationIssue]:
                 for paragraph in root.xpath(".//w:p[.//w:drawing]", namespaces=NS):
                     style_ids = paragraph.xpath("./w:pPr/w:pStyle/@w:val", namespaces=NS)
                     style_id = str(style_ids[0]) if style_ids else ""
+                    if not style_id and styles_root is not None:
+                        defaults = styles_root.xpath(
+                            './/w:style[@w:type="paragraph" and @w:default="1"]/@w:styleId',
+                            namespaces=NS,
+                        )
+                        style_id = str(defaults[0]) if defaults else ""
                     direct_exact = paragraph.xpath(
                         "./w:pPr/w:spacing/@w:lineRule", namespaces=NS
                     ) == ["exact"]
