@@ -90,7 +90,9 @@ def _normalize_xml_part(name: str, payload: bytes) -> bytes:
     root = etree.fromstring(payload)
     if name == "word/styles.xml":
         for style in root.xpath(".//w:style", namespaces={"w": W_NS}):
-            _normalize_rpr(_ensure_child(style, f"{{{W_NS}}}rPr"))
+            rpr = style.find(f"{{{W_NS}}}rPr")
+            if rpr is not None:
+                _normalize_rpr(rpr)
         for rpr in root.xpath(".//w:rPr", namespaces={"w": W_NS}):
             _normalize_rpr(rpr)
     if name.startswith(("word/document", "word/header", "word/footer",
