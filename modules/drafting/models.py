@@ -107,6 +107,8 @@ class DrawingSpec:
     nodes: tuple[dict[str, Any], ...] = ()
     edges: tuple[dict[str, Any], ...] = ()
     orientation: str = "horizontal"
+    figure_type: str = "flowchart"
+    source_image: str | None = None
 
 
 @dataclass
