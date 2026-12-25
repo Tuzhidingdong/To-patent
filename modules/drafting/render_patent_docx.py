@@ -267,6 +267,12 @@ def validate(data: dict) -> None:
     spec = data["specification"]
     if not isinstance(spec, dict):
         raise ValueError("specification must be an object containing five CNIPA chapters.")
+    required_chapters = ("technical_field", "background", "invention_content", "figure_descriptions", "embodiments")
+    missing_chapters = [key for key in required_chapters if key not in spec]
+    if missing_chapters:
+        raise ValueError("Specification is missing required CNIPA chapters: " + ", ".join(missing_chapters))
+    if not isinstance(spec.get("invention_content"), dict):
+        raise ValueError("specification.invention_content must be an object.")
     if not str(data.get("title") or "").strip():
         raise ValueError("A confirmed invention title is required.")
     chapter_order = spec.get(

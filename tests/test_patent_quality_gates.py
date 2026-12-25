@@ -288,3 +288,10 @@ def test_build_draft_fails_closed_without_claimable_source_features():
     )
     with pytest.raises(ValueError, match="未识别到来源直接披露"):
         build_draft(plan)
+
+
+def test_specification_chapters_reject_duplicate_required_headings():
+    issues = validate_specification_chapters(
+        ["技术领域", "背景技术", "发明内容", "附图说明", "具体实施方式", "背景技术"]
+    )
+    assert any(item.code == "SPEC_SECTION_ORDER" for item in issues)

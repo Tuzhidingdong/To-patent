@@ -53,21 +53,16 @@ def validate_specification_chapters(chapter_texts: Sequence[str]) -> list[Valida
     """Require the five CNIPA specification chapters in the mandated order."""
     normalized = [str(item).strip().strip("【】") for item in chapter_texts]
     issues: list[ValidationIssue] = []
-    positions = []
     for chapter in REQUIRED_SPEC_CHAPTERS:
-        hits = [index for index, value in enumerate(normalized) if value == chapter]
-        if not hits:
+        if chapter not in normalized:
             issues.append(ValidationIssue("SPEC_SECTION_MISSING", f"说明书缺少必需章节【{chapter}】。"))
-        else:
-            positions.append((chapter, hits[0]))
-    if len(positions) == len(REQUIRED_SPEC_CHAPTERS):
-        actual = [index for _, index in positions]
-        if actual != sorted(actual):
-            order = "、".join(normalized[index] for index in actual)
-            issues.append(ValidationIssue(
-                "SPEC_SECTION_ORDER",
-                f"说明书章节顺序错误：{order}；必须为技术领域→背景技术→发明内容→附图说明→具体实施方式。",
-            ))
+    present = [item for item in normalized if item in REQUIRED_SPEC_CHAPTERS]
+    if len(present) == len(REQUIRED_SPEC_CHAPTERS) and present != list(REQUIRED_SPEC_CHAPTERS):
+        order = "、".join(present)
+        issues.append(ValidationIssue(
+            "SPEC_SECTION_ORDER",
+            f"说明书章节顺序或唯一性错误：{order}；必须且只能依次为技术领域→背景技术→发明内容→附图说明→具体实施方式。",
+        ))
     return issues
 
 
