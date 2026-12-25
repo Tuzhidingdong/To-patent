@@ -11,7 +11,12 @@ from docx.enum.section import WD_SECTION
 from docx.enum.text import WD_ALIGN_PARAGRAPH
 from docx.oxml import OxmlElement
 from docx.oxml.ns import qn
-from docx.shared import Cm, Pt
+from docx.shared import Cm, Pt, RGBColor
+
+try:
+    from .docx_visual import add_scaled_picture, apply_docx_visual_defaults
+except ImportError:  # Preserve direct script execution.
+    from docx_visual import add_scaled_picture, apply_docx_visual_defaults
 
 try:
     from .math_to_omml import latex_to_omml
@@ -27,7 +32,12 @@ def set_run_font(run, name: str, size: float, bold: bool = False) -> None:
     run.font.name = name
     run.font.size = Pt(size)
     run.bold = bold
+    run.font.color.rgb = RGBColor(0x00, 0x00, 0x00)
     run._element.rPr.rFonts.set(qn("w:eastAsia"), name)
+    for key in ("ascii", "hAnsi", "eastAsia", "cs"):
+        run._element.rPr.rFonts.set(qn(f"w:{key}"), name)
+    for key in ("asciiTheme", "hAnsiTheme", "eastAsiaTheme", "cstheme"):
+        run._element.rPr.rFonts.attrib.pop(qn(f"w:{key}"), None)
 
 
 def add_heading(document: Document, text: str, level: int = 1) -> None:
@@ -91,6 +101,7 @@ def add_page_number(section) -> None:
     paragraph = section.footer.paragraphs[0]
     paragraph.alignment = WD_ALIGN_PARAGRAPH.CENTER
     run = paragraph.add_run()
+    set_run_font(run, "宋体", 9)
     begin = OxmlElement("w:fldChar")
     begin.set(qn("w:fldCharType"), "begin")
     instruction = OxmlElement("w:instrText")
@@ -155,8 +166,7 @@ def add_specification(document: Document, data: dict, figure_dir: Path | None = 
             image = figure_dir / f"figure-{figure['number']}.png"
             if image.exists():
                 paragraph = document.add_paragraph()
-                paragraph.alignment = WD_ALIGN_PARAGRAPH.CENTER
-                paragraph.add_run().add_picture(str(image), width=Cm(14))
+                add_scaled_picture(paragraph, image)
                 caption = document.add_paragraph()
                 caption.alignment = WD_ALIGN_PARAGRAPH.CENTER
                 run = caption.add_run(f"图{figure['number']} {figure.get('title', '')}")
@@ -177,9 +187,7 @@ def add_figure(
     if heading:
         add_heading(document, heading, level=2)
     paragraph = document.add_paragraph()
-    paragraph.alignment = WD_ALIGN_PARAGRAPH.CENTER
-    run = paragraph.add_run()
-    run.add_picture(str(image), width=Cm(14))
+    add_scaled_picture(paragraph, image)
     caption = document.add_paragraph()
     caption.alignment = WD_ALIGN_PARAGRAPH.CENTER
     caption_run = caption.add_run(f"图{figure['number']} {figure.get('title', '')}")
@@ -373,6 +381,7 @@ def main() -> int:
         add_abstract(document, data, args.figure_dir)
     args.output.parent.mkdir(parents=True, exist_ok=True)
     document.save(args.output)
+    apply_docx_visual_defaults(args.output)
     print(args.output)
     return 0
 
