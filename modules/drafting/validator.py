@@ -57,7 +57,7 @@ def validate_specification_chapters(chapter_texts: Sequence[str]) -> list[Valida
         if chapter not in normalized:
             issues.append(ValidationIssue("SPEC_SECTION_MISSING", f"说明书缺少必需章节【{chapter}】。"))
     present = [item for item in normalized if item in REQUIRED_SPEC_CHAPTERS]
-    if len(present) == len(REQUIRED_SPEC_CHAPTERS) and present != list(REQUIRED_SPEC_CHAPTERS):
+    if set(present) == set(REQUIRED_SPEC_CHAPTERS) and present != list(REQUIRED_SPEC_CHAPTERS):
         order = "、".join(present)
         issues.append(ValidationIssue(
             "SPEC_SECTION_ORDER",
