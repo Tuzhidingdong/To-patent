@@ -13,7 +13,10 @@ from docx.oxml import OxmlElement
 from docx.oxml.ns import qn
 from docx.shared import Cm, Pt
 
-from math_to_omml import latex_to_omml
+try:
+    from .math_to_omml import latex_to_omml
+except ImportError:  # Preserve direct script execution.
+    from math_to_omml import latex_to_omml
 
 
 def set_run_font(run, name: str, size: float, bold: bool = False) -> None:

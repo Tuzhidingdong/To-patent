@@ -329,3 +329,61 @@ def test_exclusion_with_explicit_temperature_is_not_reported_as_vague():
         "1. 一种材料制备方法，其特征在于，处理步骤不包括温度高于600℃的高温焙烧。"
     )
     assert not any(item.code == "VAGUE_EXCLUSION" for item in findings)
+
+
+def test_legacy_docx_renderer_is_title_free_and_embeds_inline_omml():
+    from docx import Document
+    from modules.drafting import render_patent_docx
+
+    document = Document()
+    render_patent_docx.add_claims(
+        document,
+        [{"number": 1, "text": "一种材料制备方法，其特征在于，包括混合步骤。"}],
+    )
+    assert document.paragraphs[0].text.startswith("1.")
+    assert "权利要求书" not in document.paragraphs[0].text
+
+    data = {
+        "title": "一种材料制备方法",
+        "specification": {
+            "technical_field": ["本申请涉及材料制备技术领域。"],
+            "background": ["现有技术存在工艺稳定性不足的问题。"],
+            "invention_content": {
+                "problem": ["本申请要解决工艺稳定性不足的问题。"],
+                "solution": ["通过混合步骤实现，能量关系如下：{{EQ:eq1}}"],
+                "beneficial_effects": ["有助于提高工艺一致性。"],
+            },
+            "figure_descriptions": ["图1为制备流程示意图。"],
+            "embodiments": ["实施例1：将原料混合。"],
+            "equations": [{"id": "eq1", "latex": "E = mc^2"}],
+        },
+        "figures": [],
+    }
+    render_patent_docx.add_specification(document, data)
+    headings = [
+        paragraph.text for paragraph in document.paragraphs
+        if paragraph.text in {"技术领域", "背景技术", "发明内容", "附图说明", "具体实施方式"}
+    ]
+    assert headings == ["技术领域", "背景技术", "发明内容", "附图说明", "具体实施方式"]
+
+    equation_paragraph = next(p for p in document.paragraphs if "能量关系" in p.text)
+    math_ns = "http://schemas.openxmlformats.org/officeDocument/2006/math"
+    assert any(element.tag == f"{{{math_ns}}}oMath" for element in equation_paragraph._p.iter())
+
+
+def test_legacy_docx_renderer_rejects_missing_specification_chapter():
+    from modules.drafting.render_patent_docx import validate
+
+    data = {
+        "title": "一种材料制备方法",
+        "claims": [{"number": 1, "text": "一种方法，其特征在于，包括混合步骤。"}],
+        "specification": {
+            "technical_field": ["材料制备领域"],
+            "invention_content": {},
+            "figure_descriptions": ["图1"],
+            "embodiments": ["实施例1"],
+        },
+        "abstract": "一种方法。",
+    }
+    with pytest.raises(ValueError, match="background"):
+        validate(data)
