@@ -52,7 +52,11 @@ def add_body(
         latex = equation.get("latex")
         if not latex:
             raise ValueError(f"Equation {match.group(1)} has no latex source for native Office Math")
-        paragraph._p.append(latex_to_omml(latex))
+        converted = latex_to_omml(latex)
+        math = converted.find("{http://schemas.openxmlformats.org/officeDocument/2006/math}oMath")
+        if math is None:
+            raise ValueError(f"Equation {match.group(1)} converter returned no native m:oMath element")
+        paragraph._p.append(math)
         cursor = match.end()
     run = paragraph.add_run(value[cursor:])
     set_run_font(run, "宋体", 12)

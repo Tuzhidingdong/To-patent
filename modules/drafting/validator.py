@@ -81,7 +81,7 @@ def validate_submission_text(text: str, *, allow_draft_markers: bool = False) ->
             "DRAFT_MARKER", "正文仍含[TO CONFIRM]待确认标记；正式稿必须完成确认或补齐披露。",
             level=marker_level,
         ))
-    if re.search(r"(?:内部审阅清单|起草审查附录|内部审查清单|前提假设|证据台账|发明人待确认问题|待核实清单|代理师审阅事项)", value):
+    if re.search(r"(?:内部审阅(?:清单|事项|意见)?|起草审查(?:附录|清单)?|内部审查清单|前提假设|证据台账|发明人待确认问题|待核实清单|代理师审阅事项|支持性检查|一致性检查|发明构思|review\\s*checklist)", value):
         issues.append(ValidationIssue(
             "INTERNAL_REVIEW_RESIDUE", "正文包含内部审阅清单/起草附录内容，不能进入正式五书正文。",
             level=marker_level,

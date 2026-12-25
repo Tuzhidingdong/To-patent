@@ -229,3 +229,46 @@ def test_five_book_validator_rejects_claims_title_before_claim_one(tmp_path):
     )
     assert not report.valid
     assert any(issue.code == "CLAIMS_LEADING_TITLE" for issue in report.issues)
+
+
+def test_pdf_reader_preserves_methods_and_caption_text(tmp_path):
+    fitz = pytest.importorskip("fitz")
+    path = tmp_path / "paper.pdf"
+    document = fitz.open()
+    page = document.new_page()
+    page.insert_text((72, 72), "Methods: slurry ratio 1 g/mL")
+    page.insert_text((72, 100), "Experimental Section: heat treatment at 600 C")
+    page.insert_text((72, 128), "Figure S1. XRD pattern and peak assignment")
+    document.save(path)
+    document.close()
+
+    text = read_source(path).text
+    assert "Methods: slurry ratio 1 g/mL" in text
+    assert "Experimental Section: heat treatment at 600 C" in text
+    assert "Figure S1. XRD pattern and peak assignment" in text
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "See Fig. S for the supplementary pattern.",
+        "See Figure S for the supplementary pattern.",
+        "See Table S for the supplementary data.",
+        "See P012 for the source paragraph.",
+        "See §2 for the discussion.",
+        "The original data are in SI.docx.",
+        "The manuscript was submitted.",
+    ],
+)
+def test_source_residue_patterns_are_rejected(text):
+    issues = validate_submission_text(text)
+    assert any(item.code == "SOURCE_FILE_RESIDUE" for item in issues)
+
+
+def test_structured_specification_does_not_require_legacy_description_paragraphs(tmp_path):
+    source = _compliant_draft(tmp_path / "structured-only.json")
+    payload = json.loads(source.read_text(encoding="utf-8"))
+    payload.pop("description_paragraphs")
+    source.write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
+    report = compile_draft_json(source, tmp_path / "structured-out")
+    assert report["status"] == "COMPILED"

@@ -28,6 +28,11 @@ def _read_pdf(path: Path) -> str:
                     text = "\n".join(str(block[4]) for block in blocks if len(block) > 4 and str(block[4]).strip())
                 if text.strip():
                     pages.append(f"[PDF page {page_number}]\n{text}")
+                elif page.get_images(full=True):
+                    raise SourceReadError(
+                        f"PDF page {page_number} in {path.name} contains image content but no extractable text; "
+                        "OCR/manual source verification is required before drafting."
+                    )
             return "\n".join(pages)
     except ImportError:
         pass
@@ -58,7 +63,7 @@ def _read_docx(path: Path) -> str:
 
     document = Document(str(path))
     blocks: list[str] = []
-    seen_cells: set[int] = set()
+    seen_cells: set[object] = set()
 
     def walk_container(element, parent) -> None:
         for child in element.iterchildren():
@@ -70,7 +75,7 @@ def _read_docx(path: Path) -> str:
                 table = Table(child, parent)
                 for row in table.rows:
                     for cell in row.cells:
-                        cell_key = id(cell._tc)
+                        cell_key = cell._tc
                         if cell_key in seen_cells:
                             continue
                         seen_cells.add(cell_key)
@@ -78,7 +83,15 @@ def _read_docx(path: Path) -> str:
 
     walk_container(document._element.body, document)
     for section_index, section in enumerate(document.sections, start=1):
-        for label, container in (("页眉", section.header), ("页脚", section.footer)):
+        containers = (
+            ("首页页眉", section.first_page_header),
+            ("偶数页页眉", section.even_page_header),
+            ("常规页眉", section.header),
+            ("首页页脚", section.first_page_footer),
+            ("偶数页页脚", section.even_page_footer),
+            ("常规页脚", section.footer),
+        )
+        for label, container in containers:
             before = len(blocks)
             walk_container(container._element, container)
             if len(blocks) > before:

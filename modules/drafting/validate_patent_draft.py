@@ -7,7 +7,12 @@ import re
 from dataclasses import dataclass
 from pathlib import Path
 
-from .validator import validate_submission_text
+try:
+    from .validator import validate_submission_text
+    from .audit_claims import audit as audit_claims
+except ImportError:  # Support direct execution as a script as well as python -m.
+    from validator import validate_submission_text
+    from audit_claims import audit as audit_claims
 
 
 SOURCE_ID = re.compile(r"^[PEFC]\d{3,}$")
@@ -171,7 +176,6 @@ def validate(data: dict, *, allow_draft_markers: bool = False) -> list[Finding]:
     for issue in validate_submission_text("\n".join(formal_parts), allow_draft_markers=allow_draft_markers):
         add(findings, issue.level, issue.code, issue.message)
 
-    from .audit_claims import audit as audit_claims
     claim_text = "\n".join(f"{claim.get('number')}. {claim.get('text', '')}" for claim in claims)
     for claim_finding in audit_claims(claim_text):
         level = (
