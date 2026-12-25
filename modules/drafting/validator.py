@@ -17,6 +17,10 @@ MAX_DRAWING_WIDTH = 1948
 MAX_DRAWING_HEIGHT = 2893
 MAX_DRAWING_BATCH_BYTES = 30 * 1024 * 1024
 DRAWING_FORMATS = {".png", ".jpg", ".jpeg", ".tif", ".tiff"}
+SAFE_BORDER_VALUES = {"000000", "ffffff", "auto", "none"}
+BORDER_SHADING_XPATH = (
+    ".//w:pBdr/* | .//w:tblBorders/* | .//w:tcBorders/* | .//w:bdr | .//w:shd"
+)
 
 @dataclass(frozen=True)
 class ValidationIssue:
@@ -241,8 +245,25 @@ def _style_spacing_exact(styles_root: etree._Element | None, style_id: str) -> b
     return False
 
 
+def _validate_border_and_shading(root: etree._Element, part_name: str,
+                                  docx_path: Path) -> list[ValidationIssue]:
+    """Reject coloured border/shading values, including theme-based colours."""
+    issues: list[ValidationIssue] = []
+    for element in root.xpath(BORDER_SHADING_XPATH, namespaces=NS):
+        for attribute in ("color", "fill", "themeColor", "themeFill"):
+            value = element.get(f"{{{W_NS}}}{attribute}")
+            normalized = str(value or "").lower()
+            if normalized and normalized not in SAFE_BORDER_VALUES:
+                issues.append(ValidationIssue(
+                    "DOCX_NONBLACK_BORDER_OR_SHADING",
+                    f"{part_name} contains coloured border/shading {attribute}={value!r}.",
+                    str(docx_path),
+                ))
+    return issues
+
+
 def validate_docx_visuals(path: str | Path) -> list[ValidationIssue]:
-    """Reject non-black theme text, fixed image spacing and oversized inline drawings."""
+    """Reject coloured borders/shading, non-black text, fixed image spacing and oversized drawings."""
     docx_path = Path(path)
     issues: list[ValidationIssue] = []
     try:
@@ -262,6 +283,7 @@ def validate_docx_visuals(path: str | Path) -> list[ValidationIssue]:
                 parts.append("word/styles.xml")
             for part_name in parts:
                 root = styles_root if part_name == "word/styles.xml" else etree.fromstring(archive.read(part_name))
+                issues.extend(_validate_border_and_shading(root, part_name, docx_path))
                 for color in root.xpath(".//w:color", namespaces=NS):
                     value = str(color.get(f"{{{W_NS}}}val", "")).lower()
                     theme = str(color.get(f"{{{W_NS}}}themeColor", "")).lower()
