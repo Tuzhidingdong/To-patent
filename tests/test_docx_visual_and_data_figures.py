@@ -1,6 +1,10 @@
 from pathlib import Path
+import json
 
+import pytest
 from docx import Document
+from docx.oxml import OxmlElement
+from docx.oxml.ns import qn
 from docx.shared import Cm, Pt, RGBColor
 from PIL import Image, ImageDraw
 
@@ -164,3 +168,83 @@ def test_compile_draft_accepts_source_image_in_figures_array(tmp_path):
     report = compile_draft_json(draft_path, tmp_path / "compiled")
     assert report["status"] == "COMPILED"
     assert (tmp_path / "compiled" / "五书" / "figures" / "figure_1.tif").is_file()
+
+
+
+def test_title_blue_border_is_rejected_then_repaired(tmp_path):
+    path = tmp_path / "title-blue-border.docx"
+    document = Document()
+    title_style = document.styles["Title"]
+    ppr = title_style._element.get_or_add_pPr()
+    borders = OxmlElement("w:pBdr")
+    bottom = OxmlElement("w:bottom")
+    bottom.set(qn("w:val"), "single")
+    bottom.set(qn("w:sz"), "12")
+    bottom.set(qn("w:color"), "0000FF")
+    borders.append(bottom)
+    ppr.append(borders)
+    document.add_paragraph("说明书摘要", style="Title")
+    document.save(path)
+
+    issues = validate_docx_visuals(path)
+    assert any(issue.code == "DOCX_NONBLACK_BORDER_OR_SHADING" for issue in issues)
+
+    apply_docx_visual_defaults(path)
+    repaired = validate_docx_visuals(path)
+    assert not any(issue.code == "DOCX_NONBLACK_BORDER_OR_SHADING" for issue in repaired)
+
+
+def test_crop_review_and_chinese_labels_export_300dpi_assets(tmp_path):
+    from modules.drafting.prepare_patent_figure import _find_chinese_font
+
+    if _find_chinese_font() is None:
+        pytest.skip("No installed Chinese font is available in this environment.")
+
+    source = Image.new("RGB", (520, 420), "white")
+    draw = ImageDraw.Draw(source)
+    draw.text((110, 28), "X Axis", fill="black")
+    draw.text((15, 135), "Y Axis", fill="black")
+    draw.line((80, 95, 470, 95), fill="black", width=3)
+    draw.line((80, 95, 80, 370), fill="black", width=3)
+    source_path = tmp_path / "english-plot.png"
+    source.save(source_path)
+
+    labels_path = tmp_path / "labels.json"
+    labels_path.write_text(json.dumps([
+        {"box": [100, 20, 250, 65], "text": "横坐标", "rotate": 0,
+         "font_size": 26, "align": "center"},
+        {"box": [12, 125, 65, 320], "text": "纵坐标", "rotate": 90,
+         "font_size": 26, "align": "center"},
+    ], ensure_ascii=False), encoding="utf-8")
+
+    outputs = prepare_patent_figure(
+        source_path, tmp_path / "prepared", "figure-zh",
+        crop="0,0,1,1", labels_json=labels_path,
+    )
+    assert outputs["crop_check"].name == "figure-zh_crop_check.png"
+    assert outputs["crop_check"].is_file()
+    with Image.open(outputs["crop_check"]) as preview:
+        assert preview.size == (520, 420)
+        assert any(r > 200 and g < 80 and b < 80 for r, g, b in preview.getdata())
+
+    with Image.open(outputs["jpg"]) as jpg:
+        assert jpg.mode == "L"
+        assert jpg.info["dpi"][0] >= 299
+        assert jpg.info["dpi"][1] >= 299
+        assert jpg.getbbox() is not None
+    with Image.open(outputs["tif"]) as tif:
+        assert tif.mode == "1"
+        assert tif.info["dpi"][0] >= 299
+        assert tif.info["dpi"][1] >= 299
+
+
+def test_crop_edge_truncation_warning_is_emitted(tmp_path):
+    source = _image(tmp_path / "edge-plot.png", size=(420, 900))
+    with pytest.warns(RuntimeWarning, match="CROP_EDGE_TRUNCATION"):
+        outputs = prepare_patent_figure(
+            source, tmp_path / "edge-prepared", "edge",
+            crop="20,20,400,850",
+        )
+    assert outputs["crop_check"].is_file()
+    assert outputs["jpg"].is_file()
+    assert outputs["tif"].is_file()
