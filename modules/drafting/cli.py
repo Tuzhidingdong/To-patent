@@ -153,8 +153,10 @@ def compile_draft_json(draft_json: str | Path, output_dir: str | Path, *, allow_
     payload = json.loads(raw.decode("utf-8-sig"))
     if not isinstance(payload, dict):
         raise ValueError("draft JSON root must be an object.")
-    required = ("title", "claims", "description_paragraphs", "abstract", "drawings", "evidence_ledger")
+    required = ("title", "claims", "abstract", "drawings", "evidence_ledger")
     missing = [key for key in required if key not in payload]
+    if "description_paragraphs" not in payload and "specification" not in payload:
+        missing.append("description_paragraphs or specification")
     if missing:
         raise ValueError(f"draft JSON is missing required fields: {', '.join(missing)}")
 
@@ -165,7 +167,7 @@ def compile_draft_json(draft_json: str | Path, output_dir: str | Path, *, allow_
     claims = _items(payload["claims"], "claims")
     if not claims:
         raise ValueError("claims must contain at least one claim.")
-    paragraphs = _items(payload["description_paragraphs"], "description_paragraphs")
+    paragraphs = _items(payload.get("description_paragraphs", []), "description_paragraphs")
     formulas, formula_ids = _formula_items(payload.get("formulas", []))
     specification_sections = _specification_sections(payload.get("specification"))
     evidence_ledger = payload["evidence_ledger"]

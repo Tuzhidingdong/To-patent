@@ -88,8 +88,8 @@ def validate_submission_text(text: str, *, allow_draft_markers: bool = False) ->
         ))
     source_residue = re.compile(
         r"(?:[A-Za-z0-9_一-龥. -]+\.(?:docx|pdf)\b|\bSI\.docx\b|"
-        r"\bManusc(?:ript|ipt)\b|\bFig(?:ure)?\s*\.?\s*S\s*\d+|"
-        r"\bTable\s*S\s*\d+|\bP0\d{2}\b|§\s*\d+)",
+        r"\bManusc(?:ript|ipt)\b|\bFig(?:ure)?\s*\.?\s*S\s*\d*|"
+        r"\bTable\s*S\s*\d*|\bP0\d{2}\b|§\s*\d+)",
         re.IGNORECASE,
     )
     if source_residue.search(value):
