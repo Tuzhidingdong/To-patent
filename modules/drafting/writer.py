@@ -264,7 +264,7 @@ def write_five_books(
 
     description_path = target / "说明书.docx"
     desc_doc = Document()
-    desc_doc.add_heading("说明书", 0)
+    _add_plain_black_title(desc_doc, "说明书")
     desc_doc.add_heading(draft.title, level=1)
     sections = _draft_sections(draft)
     formulas_by_id = _formula_map(draft)
