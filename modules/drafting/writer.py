@@ -165,40 +165,37 @@ def _make_line_art(path: Path, spec: DrawingSpec) -> Path:
 
 
 def build_draft(plan: InventionPlan) -> PatentDraft:
-    """Create a conservative first draft from disclosed technical features only."""
+    """Create a conservative draft using only source-backed, actionable features."""
     candidates = plan.protection_candidates
-    if candidates:
-        feature_lines = [item.text.rstrip("。.") for item in candidates[:8]]
-        first = candidates[0]
-        independent = (
-            f"一种{plan.title}相关的{first.category}技术方案，其特征在于，"
-            f"包括以下技术特征：{feature_lines[0]}。"
+    if not candidates:
+        raise ValueError(
+            "未识别到来源直接披露的可实施技术特征；停止生成五书，不能以待补充占位文本充当正式专利稿。"
         )
-        claims = [independent]
-        for feature in candidates[1:8]:
-            claims.append(f"根据权利要求1所述的技术方案，其特征在于：{feature.text}")
-    else:
-        claims = ["【待补充】请补充至少一项可实施的材料组成、工艺步骤、方法步骤或装置结构后再形成权利要求。"]
-        feature_lines = []
-    description = [
-        f"本申请涉及{plan.title}相关技术领域。",
-        "现有技术存在的具体技术问题应结合检索到的现有专利和原始实验材料进一步确认。",
-        "本申请拟保护的技术方案围绕以下已披露技术特征展开：",
-    ]
-    description.extend(feature_lines or ["【待补充】当前输入未识别到可保护的技术特征。"])
-    if plan.scientific_mechanisms:
-        description.append(
-            "所披露的科学机理用于解释技术方案可能产生的有益效果，不单独作为缺少实施步骤的权利要求主题："
-            + "；".join(plan.scientific_mechanisms[:3])
-        )
-    description.append("有益效果应以原始数据、对照实验或可重复验证结果为依据；未提供的数据不得在本说明书中推定。")
-    abstract_source = "；".join(feature_lines[:3]) or "【待补充】请补充能够解决技术问题的具体技术方案。"
+
+    feature_lines = [item.text.rstrip("。.") for item in candidates[:8]]
+    first = candidates[0]
+    independent = (
+        f"一种{plan.title}相关的{first.category}技术方案，其特征在于，"
+        f"包括以下技术特征：{feature_lines[0]}。"
+    )
+    claims = [independent]
+    for feature in candidates[1:8]:
+        claims.append(f"根据权利要求1所述的技术方案，其特征在于：{feature.text}")
+
+    # Do not invent background, technical effects, or drafting instructions.
+    # Missing disclosure remains a gap for inventor review, not formal prose.
+    description = [f"本申请涉及{plan.title}相关技术领域。", *feature_lines]
+    description.extend(plan.scientific_mechanisms[:3])
+    abstract_source = "；".join(feature_lines[:3])
     abstract = f"本申请涉及{plan.title}相关技术，提供一种技术方案。该方案包括：{abstract_source}。"
-    if len(re.sub(r"\s+", "", abstract)) > 300:
-        short_source = feature_lines[0][:120] if feature_lines else "【待补充技术方案】"
-        abstract = f"本申请涉及{plan.title}相关技术，提供一种技术方案，包括：{short_source}。"
+    if len(re.sub(r"\\s+", "", abstract)) > 300:
+        abstract = f"本申请涉及{plan.title}相关技术，提供一种技术方案，包括：{feature_lines[0][:120]}。"
+
     return PatentDraft(
-        title=plan.title, claims=claims, description_paragraphs=description, abstract=abstract,
+        title=plan.title,
+        claims=claims,
+        description_paragraphs=description,
+        abstract=abstract,
         formulas=list(plan.formulae),
         drawings=[DrawingSpec(1, "技术方案流程示意图", ("Input", "Process", "Output"))],
         limitations=list(plan.limitations),

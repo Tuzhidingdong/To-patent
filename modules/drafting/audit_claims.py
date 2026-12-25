@@ -13,7 +13,7 @@ REFERENCE = re.compile(
     r"权利要求\s*((?:\d+\s*(?:[-—~～至]\s*\d+)?)(?:\s*(?:、|,|，|和|及|或)\s*\d+\s*(?:[-—~～至]\s*\d+)?)*)"
 )
 TERM_INTRO = re.compile(r"(?:所述|该)([\u4e00-\u9fffA-Za-z][\u4e00-\u9fffA-Za-z0-9_-]{1,20})")
-PLACEHOLDER = re.compile(r"\[(?:TO CONFIRM|待确认)[^\]]*\]", re.IGNORECASE)
+PLACEHOLDER = re.compile(r"\[(?:TO CONFIRM|待确认|待补充|TODO)[^\]]*\]", re.IGNORECASE)
 RATIO = re.compile(
     r"(?:固液比|液固比|液固质量比|质量比|摩尔比|体积比)\s*(?:为|等于|=|：|:)?\s*(\d+(?:\.\d+)?\s*[:：]\s*\d+(?:\.\d+)?)"
 )

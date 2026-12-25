@@ -61,6 +61,7 @@ def test_method_claim_warns_on_precise_single_point_characterization():
     "text,code",
     [
         ("本申请公开一种方法。[TO CONFIRM]", "DRAFT_MARKER"),
+        ("本申请公开一种方法。[待补充技术方案]", "DRAFT_MARKER"),
         ("本申请公开一种方法。\n内部审阅清单：请代理师检查", "INTERNAL_REVIEW_RESIDUE"),
         ("本申请公开一种方法，参见Manuscipt.docx。", "SOURCE_FILE_RESIDUE"),
         ("本申请使用2 gal溶剂。", "ILLEGAL_UNIT"),
@@ -272,3 +273,18 @@ def test_structured_specification_does_not_require_legacy_description_paragraphs
     source.write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
     report = compile_draft_json(source, tmp_path / "structured-out")
     assert report["status"] == "COMPILED"
+
+
+def test_build_draft_fails_closed_without_claimable_source_features():
+    from modules.drafting.models import InventionPlan
+    from modules.drafting.writer import build_draft
+
+    plan = InventionPlan(
+        title="无可保护特征的主题",
+        source_documents=[],
+        scientific_mechanisms=[],
+        technical_features=[],
+        protection_candidates=[],
+    )
+    with pytest.raises(ValueError, match="未识别到来源直接披露"):
+        build_draft(plan)

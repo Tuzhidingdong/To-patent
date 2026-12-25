@@ -76,7 +76,7 @@ def validate_submission_text(text: str, *, allow_draft_markers: bool = False) ->
     value = str(text or "")
     issues: list[ValidationIssue] = []
     marker_level = "WARNING" if allow_draft_markers else "ERROR"
-    if re.search(r"\[\s*TO\s+CONFIRM[^\]]*\]", value, re.IGNORECASE):
+    if re.search(r"\[\s*(?:TO\s+CONFIRM|待补充|待确认|TODO)[^\]]*\]", value, re.IGNORECASE):
         issues.append(ValidationIssue(
             "DRAFT_MARKER", "正文仍含[TO CONFIRM]待确认标记；正式稿必须完成确认或补齐披露。",
             level=marker_level,
@@ -244,7 +244,9 @@ def validate_five_books(
         except (OSError, zipfile.BadZipFile):
             issues.append(ValidationIssue("INVALID_DOCX", f"{key} is not a valid DOCX package.", str(path)))
 
-    if claim_body and not re.match(r"^\s*1\s*[.、．]", claim_body[0]):
+    if not claim_body:
+        issues.append(ValidationIssue("CLAIMS_EMPTY", "正式权利要求书必须至少包含一项完整权利要求。", str(files.get("claims", ""))))
+    elif not re.match(r"^\s*1\s*[.、．]", claim_body[0]):
         issues.append(ValidationIssue(
             "CLAIMS_LEADING_TITLE",
             "权利要求书正文必须直接以“1.”开始；不得在权利要求1前渲染发明名称或权利要求书标题。",
