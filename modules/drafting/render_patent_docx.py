@@ -317,8 +317,8 @@ def validate(data: dict, *, allow_draft_markers: bool = False) -> None:
         if isinstance(figure, dict):
             collect(figure.get("title", figure.get("caption", "")))
 
-    issues = validate_submission_text("\\n".join(formal_parts), allow_draft_markers=allow_draft_markers)
-    claim_text = "\\n".join(
+    issues = validate_submission_text("\n".join(formal_parts), allow_draft_markers=allow_draft_markers)
+    claim_text = "\n".join(
         f"{claim.get('number')}. {claim.get('text', '')}" for claim in data["claims"]
     )
     for finding in audit_claims(claim_text):
