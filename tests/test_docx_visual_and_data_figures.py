@@ -79,6 +79,7 @@ def test_scaled_picture_uses_single_centered_paragraph_and_safe_extent(tmp_path)
 def test_source_image_preparation_exports_300dpi_l_jpg_and_bilevel_tiff(tmp_path):
     source = _image(tmp_path / "source-plot.png", size=(1200, 1800))
     outputs = prepare_patent_figure(source, tmp_path / "prepared", "figure-2")
+    assert outputs["crop_check"].is_file()
 
     with Image.open(outputs["jpg"]) as jpg:
         assert jpg.mode == "L"
