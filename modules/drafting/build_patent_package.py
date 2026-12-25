@@ -131,6 +131,19 @@ def main() -> int:
             command.extend(["--figure-dir", str(figure_dir)])
         run(command)
 
+    try:
+        from .validator import validate_docx_visuals
+    except ImportError:
+        from validator import validate_docx_visuals
+    visual_issues = []
+    for output in outputs.values():
+        if output.is_file():
+            visual_issues.extend(validate_docx_visuals(output))
+    visual_errors = [issue for issue in visual_issues if issue.level == "ERROR"]
+    if visual_errors:
+        details = "; ".join(f"{issue.code}: {issue.message}" for issue in visual_errors)
+        raise SystemExit("DOCX visual validation failed: " + details)
+
     claims_text = args.output_dir / f"{args.prefix}-权利要求书.txt"
     claims_text.write_text(
         "\n".join(f"{claim['number']}. {claim['text']}" for claim in data["claims"]) + "\n",
