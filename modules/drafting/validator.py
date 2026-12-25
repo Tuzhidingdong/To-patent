@@ -253,8 +253,12 @@ def validate_five_books(
     if claim_body:
         from .audit_claims import audit as audit_claims
         for finding in audit_claims("\n".join(claim_body)):
+            finding_level = (
+                "WARNING" if allow_draft_markers and finding.code == "PLACEHOLDER"
+                else finding.level
+            )
             issues.append(ValidationIssue(
-                finding.code, finding.message, str(files.get("claims", "")), finding.level
+                finding.code, finding.message, str(files.get("claims", "")), finding_level
             ))
 
     if "description" in files and Path(files["description"]).is_file():
