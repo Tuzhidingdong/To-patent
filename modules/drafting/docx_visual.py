@@ -12,6 +12,10 @@ from lxml import etree
 
 W_NS = "http://schemas.openxmlformats.org/wordprocessingml/2006/main"
 FONT_NAME = "宋体"
+_SAFE_BORDER_VALUES = {"000000", "ffffff", "auto", "none"}
+_BORDER_SHADING_XPATH = (
+    ".//w:pBdr/* | .//w:tblBorders/* | .//w:tcBorders/* | .//w:bdr | .//w:shd"
+)
 BLACK = RGBColor(0, 0, 0)
 
 
@@ -134,10 +138,29 @@ def _normalize_rpr(rpr) -> None:
         fonts.attrib.pop(f"{{{W_NS}}}{key}", None)
 
 
+def _normalize_border_and_shading(root) -> None:
+    """Remove theme colouring and force decorative border/shading colours to monochrome."""
+    for element in root.xpath(_BORDER_SHADING_XPATH, namespaces={"w": W_NS}):
+        for attribute in ("color", "fill"):
+            key = f"{{{W_NS}}}{attribute}"
+            value = element.get(key)
+            if value and value.lower() not in _SAFE_BORDER_VALUES:
+                element.set(key, "000000")
+        for attribute in ("themeColor", "themeFill"):
+            element.attrib.pop(f"{{{W_NS}}}{attribute}", None)
+
+
 def _normalize_xml_part(name: str, payload: bytes) -> bytes:
     root = etree.fromstring(payload)
     if name == "word/styles.xml":
         for style in root.xpath(".//w:style", namespaces={"w": W_NS}):
+            style_id = str(style.get(f"{{{W_NS}}}styleId", "")).lower()
+            if style_id == "title" or style_id.startswith("heading"):
+                ppr = style.find(f"{{{W_NS}}}pPr")
+                if ppr is not None:
+                    paragraph_border = ppr.find(f"{{{W_NS}}}pBdr")
+                    if paragraph_border is not None:
+                        ppr.remove(paragraph_border)
             rpr = style.find(f"{{{W_NS}}}rPr")
             if rpr is not None:
                 _normalize_rpr(rpr)
@@ -169,10 +192,15 @@ def _normalize_xml_part(name: str, payload: bytes) -> bytes:
             indent.set(f"{{{W_NS}}}left", "0")
             indent.set(f"{{{W_NS}}}right", "0")
             _ensure_child(ppr, f"{{{W_NS}}}jc").set(f"{{{W_NS}}}val", "center")
+    if (
+        name == "word/styles.xml"
+        or name.startswith(("word/document", "word/header", "word/footer"))
+    ):
+        _normalize_border_and_shading(root)
     for element in root.iter():
         for attr in list(element.attrib):
             if etree.QName(attr).localname in {
-                "themeColor", "themeTint", "themeShade", "asciiTheme",
+                "themeColor", "themeFill", "themeTint", "themeShade", "asciiTheme",
                 "hAnsiTheme", "eastAsiaTheme", "cstheme",
             }:
                 element.attrib.pop(attr, None)
