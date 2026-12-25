@@ -64,6 +64,7 @@ def test_method_claim_warns_on_precise_single_point_characterization():
         ("本申请公开一种方法。\n内部审阅清单：请代理师检查", "INTERNAL_REVIEW_RESIDUE"),
         ("本申请公开一种方法，参见Manuscipt.docx。", "SOURCE_FILE_RESIDUE"),
         ("本申请使用2 gal溶剂。", "ILLEGAL_UNIT"),
+        ("本申请使用1 inch宽的基底。", "ILLEGAL_UNIT"),
     ],
 )
 def test_formal_text_gates_fail_closed(text, code):

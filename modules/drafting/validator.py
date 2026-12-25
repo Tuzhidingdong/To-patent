@@ -97,7 +97,7 @@ def validate_submission_text(text: str, *, allow_draft_markers: bool = False) ->
             "SOURCE_FILE_RESIDUE",
             "正文残留外部论文/草稿文件名、补充材料图表编号或内部段落编号；请改写为专利正文引用。",
         ))
-    illegal_unit = re.compile(r"(?<![A-Za-z])(?:gal|psi|inches?|ft|lb)(?![A-Za-z])|°\s?F\b", re.IGNORECASE)
+    illegal_unit = re.compile(r"(?<![A-Za-z])(?:gal|psi|inch(?:es)?|ft|lb)(?![A-Za-z])|°\s?F\b", re.IGNORECASE)
     match = illegal_unit.search(value)
     if match:
         issues.append(ValidationIssue(
