@@ -182,7 +182,7 @@ def test_compliant_draft_json_compiles_and_claim_book_starts_with_claim_one(tmp_
             "w": "http://schemas.openxmlformats.org/wordprocessingml/2006/main",
             "m": "http://schemas.openxmlformats.org/officeDocument/2006/math",
         }
-        inline = root.xpath(".//w:p[w:t[contains(., '能量关系')]]/m:oMath", namespaces=ns)
+        inline = root.xpath(".//w:p[.//w:t[contains(., '能量关系')]]//m:oMath", namespaces=ns)
         assert inline, "OMML must be embedded in the paragraph containing its placeholder"
 
 

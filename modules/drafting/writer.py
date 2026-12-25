@@ -51,7 +51,8 @@ def _draft_sections(draft: PatentDraft) -> dict[str, list[str]]:
             else:
                 sections["invention_content"].append(item)
     if not sections["figure_descriptions"]:
-        sections["figure_descriptions"] = [f"图{figure.number}为{figure.caption}。" for figure in draft.drawings]
+        figures = draft.drawings or [DrawingSpec(1, "技术方案流程示意图")]
+        sections["figure_descriptions"] = [f"图{figure.number}为{figure.caption}。" for figure in figures]
     return sections
 
 
@@ -358,7 +359,8 @@ def export_ckeditor_html_fragments(
     description = "".join(description_parts)
     abstract = f"<p>{html.escape(draft.abstract)}</p>"
     drawing_parts: list[str] = []
-    for index, spec in enumerate(draft.drawings):
+    figures = draft.drawings or [DrawingSpec(1, "技术方案流程示意图")]
+    for index, spec in enumerate(figures):
         drawing_parts.append(f"<p>图{spec.number}：{html.escape(spec.caption)}</p>")
         if index < len(figure_paths):
             path = Path(figure_paths[index])
