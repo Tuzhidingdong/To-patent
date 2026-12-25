@@ -10,7 +10,9 @@ from pathlib import Path
 from typing import Mapping
 
 from .models import DrawingSpec, FiveBookBundle, InventionPlan, PatentDraft
-from .docx_visual import add_scaled_picture, apply_docx_visual_defaults
+from .docx_visual import (
+    add_scaled_picture, apply_docx_visual_defaults, set_document_runs_black,
+ )
 from .prepare_patent_figure import prepare_patent_figure
 from .validator import (
     MAX_DRAWING_BATCH_BYTES, MAX_DRAWING_HEIGHT, MAX_DRAWING_WIDTH,
@@ -244,6 +246,7 @@ def write_five_books(
     claims_doc = Document()
     for number, claim in enumerate(draft.claims, start=1):
         claims_doc.add_paragraph(f"{number}. {claim}")
+    set_document_runs_black(claims_doc)
     claims_doc.save(claims_path)
     apply_docx_visual_defaults(claims_path)
 
@@ -276,6 +279,7 @@ def write_five_books(
                     _add_omml_formula(desc_doc.paragraphs[-1], formula)
                     used_formulas.add(formula_id)
                     next_number += 1
+    set_document_runs_black(desc_doc)
     desc_doc.save(description_path)
     apply_docx_visual_defaults(description_path)
 
@@ -283,6 +287,7 @@ def write_five_books(
     abstract_doc = Document()
     abstract_doc.add_heading("说明书摘要", 0)
     abstract_doc.add_paragraph(draft.abstract)
+    set_document_runs_black(abstract_doc)
     abstract_doc.save(abstract_path)
     apply_docx_visual_defaults(abstract_path)
 
@@ -292,6 +297,7 @@ def write_five_books(
     for spec, figure_path in zip(specs, preview_files):
         drawings_doc.add_paragraph(f"图{spec.number}：{spec.caption}")
         add_scaled_picture(drawings_doc.add_paragraph(), figure_path)
+    set_document_runs_black(drawings_doc)
     drawings_doc.save(drawings_path)
     apply_docx_visual_defaults(drawings_path)
 
@@ -301,6 +307,7 @@ def write_five_books(
     abstract_drawing_doc.add_heading("摘要附图（预览）", 0)
     add_scaled_picture(abstract_drawing_doc.add_paragraph(), preview_files[0])
     abstract_drawing_doc.add_paragraph(f"图{specs[0].number}：{specs[0].caption}")
+    set_document_runs_black(abstract_drawing_doc)
     abstract_drawing_doc.save(abstract_drawing_path)
     apply_docx_visual_defaults(abstract_drawing_path)
 
