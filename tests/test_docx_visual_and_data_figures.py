@@ -123,16 +123,37 @@ def test_experimental_characterization_requires_data_plot_and_paired_references(
 
 
 
-def test_source_image_schema_accepts_legacy_figures_array_alias(tmp_path):
-    source = _image(tmp_path / "figure.png")
-    figures = _drawings(
-        [{
+def test_compile_draft_accepts_source_image_in_figures_array(tmp_path):
+    from modules.drafting.cli import compile_draft_json
+
+    source_image = _image(tmp_path / "experimental-plot.png")
+    payload = {
+        "title": "一种数据处理方法",
+        "claims": ["一种数据处理方法，其特征在于，包括读取输入数据并生成处理结果。"],
+        "abstract": "本申请公开一种数据处理方法。",
+        "figures": [{
             "number": 1,
             "type": "source_image",
-            "caption": "实验性能图",
-            "source_image": "figure.png",
+            "caption": "实施例1的数据结构示意图",
+            "source_image": source_image.name,
         }],
-        base_dir=tmp_path,
-    )
-    assert figures[0].figure_type == "source_image"
-    assert Path(figures[0].source_image) == source.resolve()
+        "evidence_ledger": [],
+        "specification": {
+            "technical_field": ["本申请涉及数据处理技术领域。"],
+            "background": ["现有数据处理方法存在步骤衔接不便的问题。"],
+            "invention_content": {
+                "problem": ["本申请要解决步骤衔接不便的问题。"],
+                "solution": ["通过读取输入数据并生成处理结果实现。"],
+                "beneficial_effects": ["提高数据处理的一致性。"],
+            },
+            "figure_descriptions": ["图1为实施例1的数据结构示意图。"],
+            "embodiments": ["实施例1中，处理结构如图1所示。"],
+        },
+    }
+    draft_path = tmp_path / "draft.json"
+    import json
+    draft_path.write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
+
+    report = compile_draft_json(draft_path, tmp_path / "compiled")
+    assert report["status"] == "COMPILED"
+    assert (tmp_path / "compiled" / "五书" / "figures" / "figure_1.tif").is_file()
