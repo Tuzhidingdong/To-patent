@@ -151,6 +151,9 @@ def _normalize_xml_part(name: str, payload: bytes) -> bytes:
                 rpr = etree.Element(f"{{{W_NS}}}rPr")
                 run.insert(0, rpr)
             _normalize_rpr(rpr)
+        # Also normalize paragraph-mark and embedded Office Math control run properties.
+        for rpr in root.xpath(".//w:rPr", namespaces={"w": W_NS}):
+            _normalize_rpr(rpr)
         for paragraph in root.xpath(".//w:p[.//w:drawing]", namespaces={"w": W_NS}):
             ppr = paragraph.find(f"{{{W_NS}}}pPr")
             if ppr is None:
