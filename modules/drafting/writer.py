@@ -189,7 +189,7 @@ def build_draft(plan: InventionPlan) -> PatentDraft:
     description.extend(plan.scientific_mechanisms[:3])
     abstract_source = "；".join(feature_lines[:3])
     abstract = f"本申请涉及{plan.title}相关技术，提供一种技术方案。该方案包括：{abstract_source}。"
-    if len(re.sub(r"\\s+", "", abstract)) > 300:
+    if len(re.sub(r"\s+", "", abstract)) > 300:
         abstract = f"本申请涉及{plan.title}相关技术，提供一种技术方案，包括：{feature_lines[0][:120]}。"
 
     return PatentDraft(
