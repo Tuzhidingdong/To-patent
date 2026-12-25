@@ -13,6 +13,7 @@ from modules.drafting.audit_claims import audit as audit_claims
 from modules.drafting.cli import compile_draft_json
 from modules.drafting.source_reader import read_source
 from modules.drafting.validator import (
+    validate_five_books,
     validate_specification_chapters,
     validate_submission_text,
 )
@@ -134,7 +135,7 @@ def _compliant_draft(path: Path) -> Path:
             "background": ["现有技术存在工艺稳定性不足的问题。"],
             "invention_content": {
                 "problem": ["本申请要解决工艺稳定性不足的问题。"],
-                "solution": ["通过混合前驱体并进行热处理实现。"],
+                "solution": ["通过混合前驱体并进行热处理实现，相关能量关系如下：{{EQ:eq1}}"],
                 "beneficial_effects": ["有助于提高批次一致性。"]
             },
             "figure_descriptions": ["图1为材料制备流程示意图。"],
@@ -180,11 +181,50 @@ def test_compliant_draft_json_compiles_and_claim_book_starts_with_claim_one(tmp_
             "m": "http://schemas.openxmlformats.org/officeDocument/2006/math",
         }
         inline = root.xpath(".//w:p[w:t[contains(., '能量关系')]]/m:oMath", namespaces=ns)
-        # A draft without a formula placeholder still retains its formula in a non-empty chapter paragraph.
-        assert root.xpath(".//m:oMath", namespaces=ns)
+        assert inline, "OMML must be embedded in the paragraph containing its placeholder"
 
 
 def test_rendered_specification_rejects_missing_or_reordered_five_chapters(tmp_path):
     issues = validate_specification_chapters(["技术领域", "背景技术", "发明内容", "具体实施方式"])
     assert not any(item.code == "SPEC_SECTION_ORDER" for item in issues)
     assert any(item.code == "SPEC_SECTION_MISSING" for item in issues)
+
+
+
+def test_five_book_validator_rejects_claims_title_before_claim_one(tmp_path):
+    def save_doc(name: str, paragraphs: list[str]) -> Path:
+        path = tmp_path / name
+        doc = Document()
+        for paragraph in paragraphs:
+            doc.add_paragraph(paragraph)
+        doc.save(path)
+        return path
+
+    claims = save_doc("claims.docx", ["发明名称：一种材料制备方法", "1. 一种材料制备方法，其特征在于，包括混合步骤。"])
+    description = save_doc("description.docx", [
+        "说明书", "技术领域", "[0001] 材料制备技术领域。",
+        "背景技术", "[0002] 现有技术存在问题。",
+        "发明内容", "[0003] 提供混合处理方案。",
+        "附图说明", "[0004] 图1为流程示意图。",
+        "具体实施方式", "[0005] 实施例1。",
+    ])
+    abstract = save_doc("abstract.docx", ["说明书摘要", "一种材料制备方法。"])
+    drawings = save_doc("drawings.docx", ["说明书附图"])
+    abstract_drawing = save_doc("abstract-drawing.docx", ["摘要附图"])
+
+    report = validate_five_books(
+        files={
+            "claims": claims,
+            "description": description,
+            "abstract": abstract,
+            "drawings": drawings,
+            "abstract_drawing": abstract_drawing,
+        },
+        abstract_text="一种材料制备方法。",
+        description_docx=description,
+        figure_references=[],
+        figure_labels=[],
+        figure_paths=[],
+    )
+    assert not report.valid
+    assert any(issue.code == "CLAIMS_LEADING_TITLE" for issue in report.issues)

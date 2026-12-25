@@ -68,7 +68,7 @@ def validate(data: dict, *, allow_draft_markers: bool = False) -> list[Finding]:
         if PLACEHOLDER.search(text):
             add(
                 findings,
-                "ERROR",
+                "WARNING" if allow_draft_markers else "ERROR",
                 "CLAIM_PLACEHOLDER",
                 f"权利要求{claim.get('number')}仍含待确认标记。",
             )
@@ -176,11 +176,10 @@ def validate(data: dict, *, allow_draft_markers: bool = False) -> list[Finding]:
     for claim_finding in audit_claims(claim_text):
         add(findings, claim_finding.level, claim_finding.code, claim_finding.message)
 
-    chapter_order = spec.get("chapter_order") or spec.get("section_order")
-    if chapter_order:
-        expected_chapters = ["技术领域", "背景技术", "发明内容", "附图说明", "具体实施方式"]
-        if chapter_order != expected_chapters:
-            add(findings, "ERROR", "SPEC_CHAPTER_ORDER", "说明书章节必须严格按技术领域、背景技术、发明内容、附图说明、具体实施方式排列。")
+    expected_chapters = ["技术领域", "背景技术", "发明内容", "附图说明", "具体实施方式"]
+    chapter_order = spec.get("chapter_order") or spec.get("section_order") or expected_chapters
+    if chapter_order != expected_chapters:
+        add(findings, "ERROR", "SPEC_CHAPTER_ORDER", "说明书章节必须严格按技术领域、背景技术、发明内容、附图说明、具体实施方式排列。")
     equations = spec.get("equations", [])
     formula_inventory = data.get("formula_inventory", [])
     for item in formula_inventory:
