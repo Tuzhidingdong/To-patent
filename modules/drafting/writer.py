@@ -10,6 +10,8 @@ from pathlib import Path
 from typing import Mapping
 
 from .models import DrawingSpec, FiveBookBundle, InventionPlan, PatentDraft
+from .docx_visual import add_scaled_picture, apply_docx_visual_defaults
+from .prepare_patent_figure import prepare_patent_figure
 from .validator import (
     MAX_DRAWING_BATCH_BYTES, MAX_DRAWING_HEIGHT, MAX_DRAWING_WIDTH,
     validate_five_books,
@@ -224,18 +226,26 @@ def write_five_books(
     preview_files: list[Path] = []
     submission_files: list[Path] = []
     for spec in specs:
-        source_png = figure_dir / f"figure_{spec.number}-source.png"
-        _make_line_art(source_png, spec)
-        assets = export_drawing_assets(source_png, figure_dir, f"figure_{spec.number}")
+        if spec.figure_type == "source_image":
+            if not spec.source_image:
+                raise ValueError(f"Figure {spec.number} source_image path is required.")
+            assets = prepare_patent_figure(
+                spec.source_image, figure_dir, f"figure_{spec.number}"
+            )
+        else:
+            source_png = figure_dir / f"figure_{spec.number}-source.png"
+            _make_line_art(source_png, spec)
+            assets = export_drawing_assets(source_png, figure_dir, f"figure_{spec.number}")
+            source_png.unlink(missing_ok=True)
         preview_files.append(assets["png"])
         submission_files.extend([assets["jpg"], assets["tif"]])
-        source_png.unlink(missing_ok=True)
 
     claims_path = target / "权利要求书.docx"
     claims_doc = Document()
     for number, claim in enumerate(draft.claims, start=1):
         claims_doc.add_paragraph(f"{number}. {claim}")
     claims_doc.save(claims_path)
+    apply_docx_visual_defaults(claims_path)
 
     description_path = target / "说明书.docx"
     desc_doc = Document()
@@ -267,28 +277,32 @@ def write_five_books(
                     used_formulas.add(formula_id)
                     next_number += 1
     desc_doc.save(description_path)
+    apply_docx_visual_defaults(description_path)
 
     abstract_path = target / "说明书摘要.docx"
     abstract_doc = Document()
     abstract_doc.add_heading("说明书摘要", 0)
     abstract_doc.add_paragraph(draft.abstract)
     abstract_doc.save(abstract_path)
+    apply_docx_visual_defaults(abstract_path)
 
     drawings_path = target / "说明书附图.docx"
     drawings_doc = Document()
     drawings_doc.add_heading("说明书附图", 0)
     for spec, figure_path in zip(specs, preview_files):
         drawings_doc.add_paragraph(f"图{spec.number}：{spec.caption}")
-        drawings_doc.add_picture(str(figure_path), width=Inches(5.8))
+        add_scaled_picture(drawings_doc.add_paragraph(), figure_path)
     drawings_doc.save(drawings_path)
+    apply_docx_visual_defaults(drawings_path)
 
     # Kept as a review-only compatibility artifact. CNIPA submission no longer requires this DOCX.
     abstract_drawing_path = target / "摘要附图-预览.docx"
     abstract_drawing_doc = Document()
     abstract_drawing_doc.add_heading("摘要附图（预览）", 0)
-    abstract_drawing_doc.add_picture(str(preview_files[0]), width=Inches(5.8))
+    add_scaled_picture(abstract_drawing_doc.add_paragraph(), preview_files[0])
     abstract_drawing_doc.add_paragraph(f"图{specs[0].number}：{specs[0].caption}")
     abstract_drawing_doc.save(abstract_drawing_path)
+    apply_docx_visual_defaults(abstract_drawing_path)
 
     bundle = FiveBookBundle(
         claims=claims_path, description=description_path, abstract=abstract_path,
@@ -308,6 +322,11 @@ def write_five_books(
             figure_paths=all_figure_files, expected_formula_count=len(draft.formulas),
             max_drawing_batch_bytes=MAX_DRAWING_BATCH_BYTES,
             allow_draft_markers=allow_draft_markers,
+            figure_types={spec.number: spec.figure_type for spec in specs},
+            technical_context=" ".join([
+                draft.title, *draft.claims,
+                *[paragraph for section in sections.values() for paragraph in section],
+            ]),
         )
         report_path = target / "validation-report.json"
         report_path.write_text(json.dumps(report.to_dict(), ensure_ascii=False, indent=2), encoding="utf-8")
