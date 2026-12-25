@@ -168,13 +168,17 @@ def validate(data: dict, *, allow_draft_markers: bool = False) -> list[Finding]:
     collect_formal(spec)
     for figure in data.get("figures", []):
         collect_formal(figure)
-    for issue in validate_submission_text("\\n".join(formal_parts), allow_draft_markers=allow_draft_markers):
+    for issue in validate_submission_text("\n".join(formal_parts), allow_draft_markers=allow_draft_markers):
         add(findings, issue.level, issue.code, issue.message)
 
     from .audit_claims import audit as audit_claims
-    claim_text = "\\n".join(f"{claim.get('number')}. {claim.get('text', '')}" for claim in claims)
+    claim_text = "\n".join(f"{claim.get('number')}. {claim.get('text', '')}" for claim in claims)
     for claim_finding in audit_claims(claim_text):
-        add(findings, claim_finding.level, claim_finding.code, claim_finding.message)
+        level = (
+            "WARNING" if allow_draft_markers and claim_finding.code == "PLACEHOLDER"
+            else claim_finding.level
+        )
+        add(findings, level, claim_finding.code, claim_finding.message)
 
     expected_chapters = ["技术领域", "背景技术", "发明内容", "附图说明", "具体实施方式"]
     chapter_order = spec.get("chapter_order") or spec.get("section_order") or expected_chapters
