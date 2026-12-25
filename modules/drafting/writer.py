@@ -330,10 +330,11 @@ def write_five_books(
             max_drawing_batch_bytes=MAX_DRAWING_BATCH_BYTES,
             allow_draft_markers=allow_draft_markers,
             figure_types={spec.number: spec.figure_type for spec in specs},
-            technical_context=" ".join([
-                draft.title, *draft.claims,
-                *[paragraph for section in sections.values() for paragraph in section],
-            ]),
+            # Classify only disclosed specification content, not the invention title
+            # or claim labels (e.g. "测试材料" is not evidence of testing).
+            technical_context=" ".join(
+                paragraph for section in sections.values() for paragraph in section
+            ),
         )
         report_path = target / "validation-report.json"
         report_path.write_text(json.dumps(report.to_dict(), ensure_ascii=False, indent=2), encoding="utf-8")
