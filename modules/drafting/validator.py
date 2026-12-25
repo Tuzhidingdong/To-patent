@@ -9,7 +9,10 @@ from lxml import etree
 
 W_NS = "http://schemas.openxmlformats.org/wordprocessingml/2006/main"
 M_NS = "http://schemas.openxmlformats.org/officeDocument/2006/math"
-NS = {"w": W_NS, "m": M_NS}
+WP_NS = "http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing"
+NS = {"w": W_NS, "m": M_NS, "wp": WP_NS}
+MAX_DOCX_DRAWING_WIDTH_EMU = 15 * 360000
+MAX_DOCX_DRAWING_HEIGHT_EMU = 20.5 * 360000
 MAX_DRAWING_WIDTH = 1948
 MAX_DRAWING_HEIGHT = 2893
 MAX_DRAWING_BATCH_BYTES = 30 * 1024 * 1024
@@ -209,6 +212,141 @@ def validate_drawing_batch(
     return issues
 
 
+
+def _style_spacing_exact(styles_root: etree._Element | None, style_id: str) -> bool:
+    if styles_root is None or not style_id:
+        return False
+    styles = {
+        str(item.get(f"{{{W_NS}}}styleId", "")): item
+        for item in styles_root.xpath(".//w:style", namespaces=NS)
+    }
+    pending = [style_id]
+    seen: set[str] = set()
+    while pending:
+        current = pending.pop()
+        if current in seen:
+            continue
+        seen.add(current)
+        style = styles.get(current)
+        if style is None:
+            continue
+        if style.xpath("./w:pPr/w:spacing/@w:lineRule", namespaces=NS) == ["exact"]:
+            return True
+        pending.extend(style.xpath("./w:basedOn/@w:val", namespaces=NS))
+    return False
+
+
+def validate_docx_visuals(path: str | Path) -> list[ValidationIssue]:
+    """Reject non-black theme text, fixed image spacing and oversized inline drawings."""
+    docx_path = Path(path)
+    issues: list[ValidationIssue] = []
+    try:
+        with zipfile.ZipFile(docx_path) as archive:
+            names = set(archive.namelist())
+            styles_root = (
+                etree.fromstring(archive.read("word/styles.xml"))
+                if "word/styles.xml" in names else None
+            )
+            xml_parts = [
+                name for name in names
+                if name.startswith(("word/document", "word/header", "word/footer"))
+                and name.endswith(".xml")
+            ]
+            parts = list(xml_parts)
+            if styles_root is not None:
+                parts.append("word/styles.xml")
+            for part_name in parts:
+                root = styles_root if part_name == "word/styles.xml" else etree.fromstring(archive.read(part_name))
+                for color in root.xpath(".//w:color", namespaces=NS):
+                    value = str(color.get(f"{{{W_NS}}}val", "")).lower()
+                    theme = str(color.get(f"{{{W_NS}}}themeColor", "")).lower()
+                    if value and value not in {"000000", "auto"}:
+                        issues.append(ValidationIssue(
+                            "DOCX_NONBLACK_TEXT",
+                            f"{part_name} contains non-black w:color value {value!r}.",
+                            str(docx_path),
+                        ))
+                    if theme and theme not in {"text1", "dk1"}:
+                        issues.append(ValidationIssue(
+                            "DOCX_THEME_TEXT_COLOR",
+                            f"{part_name} contains non-black themeColor {theme!r}.",
+                            str(docx_path),
+                        ))
+                if part_name == "word/styles.xml":
+                    continue
+                for paragraph in root.xpath(".//w:p[.//w:drawing]", namespaces=NS):
+                    style_ids = paragraph.xpath("./w:pPr/w:pStyle/@w:val", namespaces=NS)
+                    style_id = str(style_ids[0]) if style_ids else ""
+                    direct_exact = paragraph.xpath(
+                        "./w:pPr/w:spacing/@w:lineRule", namespaces=NS
+                    ) == ["exact"]
+                    if direct_exact or _style_spacing_exact(styles_root, style_id):
+                        issues.append(ValidationIssue(
+                            "IMAGE_FIXED_LINE_SPACING",
+                            "含图片的段落使用固定值行距（w:lineRule='exact'），可能裁切图片。",
+                            str(docx_path),
+                        ))
+                    for extent in paragraph.xpath(".//wp:extent", namespaces=NS):
+                        try:
+                            width = int(extent.get("cx", "0"))
+                            height = int(extent.get("cy", "0"))
+                        except ValueError:
+                            issues.append(ValidationIssue(
+                                "IMAGE_EXTENT_INVALID", "图片 wp:extent 尺寸不是有效整数。",
+                                str(docx_path),
+                            ))
+                            continue
+                        if width > MAX_DOCX_DRAWING_WIDTH_EMU or height > MAX_DOCX_DRAWING_HEIGHT_EMU:
+                            issues.append(ValidationIssue(
+                                "IMAGE_EXTENT_LIMIT",
+                                f"图片尺寸 {width}×{height} EMU 超出 15.0 cm × 20.5 cm 安全版心。",
+                                str(docx_path),
+                            ))
+    except (OSError, zipfile.BadZipFile, KeyError, etree.XMLSyntaxError) as exc:
+        issues.append(ValidationIssue("DOCX_VISUAL_READ_ERROR", str(exc), str(docx_path)))
+    return issues
+
+
+def validate_experimental_figure_coverage(
+    technical_context: str,
+    figure_types: Mapping[int, str],
+    figure_descriptions: Sequence[str],
+    embodiments: Sequence[str],
+) -> list[ValidationIssue]:
+    """Require core source plots for experimental characterization and paired references."""
+    context = str(technical_context or "")
+    domain = re.compile(r"材料|化学|催化|电池|电极|器件|工艺|制备|合成", re.IGNORECASE)
+    experiment = re.compile(
+        r"实验|表征|性能|XRD|XPS|SEM|TEM|BET|电化学|\\bCV\\b|\\bEIS\\b|"
+        r"循环|稳定性|光谱|衍射|比表面积|催化活性|拉伸强度|导电率|器件效率",
+        re.IGNORECASE,
+    )
+    requires_data = bool(domain.search(context) and experiment.search(context))
+    source_numbers = sorted(number for number, kind in figure_types.items() if kind == "source_image")
+    issues: list[ValidationIssue] = []
+    if requires_data and not source_numbers:
+        issues.append(ValidationIssue(
+            "EXPERIMENTAL_DATA_FIGURE_MISSING",
+            "材料/化学/工艺/器件实验类专利涉及实验或性能表征，但附图仅含流程图；必须纳入支撑实施例的核心实验数据图。",
+        ))
+        return issues
+    description_text = "\\n".join(str(item) for item in figure_descriptions)
+    embodiment_text = "\\n".join(str(item) for item in embodiments)
+    for number in source_numbers:
+        token = f"图{number}"
+        if token not in description_text:
+            issues.append(ValidationIssue(
+                "EXPERIMENTAL_FIGURE_DESCRIPTION_MISSING",
+                f"实验数据图{token}未在说明书“附图说明”中引用。",
+            ))
+        if token not in embodiment_text:
+            issues.append(ValidationIssue(
+                "EXPERIMENTAL_FIGURE_EMBODIMENT_MISSING",
+                f"实验数据图{token}未在说明书“具体实施方式”中对应引用。",
+            ))
+    return issues
+
+
 def validate_five_books(
     files: Mapping[str, str | Path],
     abstract_text: str,
@@ -219,6 +357,8 @@ def validate_five_books(
     expected_formula_count: int = 0,
     max_drawing_batch_bytes: int = MAX_DRAWING_BATCH_BYTES,
     allow_draft_markers: bool = False,
+    figure_types: Mapping[int, str] | None = None,
+    technical_context: str = "",
 ) -> ValidationReport:
     required = {"claims", "description", "abstract", "drawings", "abstract_drawing"}
     issues: list[ValidationIssue] = []
@@ -237,6 +377,7 @@ def validate_five_books(
                     issues.append(ValidationIssue("INVALID_DOCX", f"{key} is not a valid DOCX package.", str(path)))
                 else:
                     records = _paragraph_records(_read_document_xml(path))
+                    issues.extend(validate_docx_visuals(path))
                     nonempty = [text for text, _ in records if text.strip()]
                     formal_text.extend(nonempty)
                     if key == "claims":
@@ -266,7 +407,26 @@ def validate_five_books(
     if "description" in files and Path(files["description"]).is_file():
         try:
             chapter_records = _paragraph_records(_read_document_xml(Path(files["description"])))
-            issues.extend(validate_specification_chapters([text for text, _ in chapter_records]))
+            chapter_texts = [text for text, _ in chapter_records]
+            issues.extend(validate_specification_chapters(chapter_texts))
+            if figure_types is not None:
+                def chapter_body(heading: str, following: str | None) -> list[str]:
+                    start = next((i for i, value in enumerate(chapter_texts)
+                                  if value.strip().strip("【】") == heading), None)
+                    if start is None:
+                        return []
+                    stop = len(chapter_texts)
+                    if following is not None:
+                        stop = next((i for i in range(start + 1, len(chapter_texts))
+                                     if chapter_texts[i].strip().strip("【】") == following),
+                                    len(chapter_texts))
+                    return chapter_texts[start + 1:stop]
+                issues.extend(validate_experimental_figure_coverage(
+                    technical_context,
+                    figure_types,
+                    chapter_body("附图说明", "具体实施方式"),
+                    chapter_body("具体实施方式", None),
+                ))
         except Exception as exc:
             issues.append(ValidationIssue("SPECIFICATION_READ_ERROR", str(exc), str(files["description"])))
 
